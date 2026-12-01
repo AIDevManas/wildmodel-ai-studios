@@ -299,8 +299,9 @@ QPushButton[segment="true"] {
     border: 1px solid transparent;
     border-radius: 8px;
     min-height: 30px;
-    padding: 0 10px;
+    padding: 0 6px;
     color: $muted;
+    font-size: 11px;
     font-weight: 500;
 }
 
