@@ -1,0 +1,8 @@
+# Optional ML stack. Without it the studio still fetches, reviews and builds
+# whole-frame datasets; detection and training report an install hint instead.
+ultralytics>=8.3
+torch>=2.2
+torchvision>=0.17
+
+# MegaDetector support additionally needs pytorchwildlife:
+#   pip install pytorchwildlife
