@@ -214,6 +214,14 @@ QFrame#splitVal {
     border-radius: 3px;
 }
 
+QLabel#annotatedPreview {
+    background-color: rgba(0, 0, 0, 22%);
+    border: 1px solid rgba(255, 255, 255, 8%);
+    border-radius: 10px;
+    color: $muted;
+    font-size: 11px;
+}
+
 QPushButton {
     min-height: 38px;
     padding: 0 16px;

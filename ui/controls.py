@@ -381,6 +381,13 @@ class RoiEditor(QWidget):
         self._closed = False
         self.update()
 
+    def clear_image(self) -> None:
+        self.image_path = None
+        self._pixmap = None
+        self._roi = []
+        self._closed = False
+        self.update()
+
     def set_roi(self, points) -> None:
         cleaned: list[tuple[float, float]] = []
         for point in points or []:
