@@ -181,6 +181,16 @@ QLabel#accent {
     color: $accent;
 }
 
+QLabel#valueChip {
+    background-color: rgba(70, 227, 160, 12%);
+    border: 1px solid rgba(70, 227, 160, 26%);
+    border-radius: 8px;
+    padding: 2px 8px;
+    color: $text;
+    font-size: 10px;
+    font-weight: 600;
+}
+
 QLabel#danger {
     color: $danger;
 }
@@ -481,6 +491,14 @@ QSlider::sub-page:horizontal {
 QSlider::add-page:horizontal {
     background-color: rgba(255, 255, 255, 8%);
     border-radius: 2px;
+}
+
+QSlider::sub-page:horizontal:disabled {
+    background-color: rgba(157, 179, 170, 24%);
+}
+
+QSlider::add-page:horizontal:disabled {
+    background-color: rgba(255, 255, 255, 5%);
 }
 
 QSlider::handle:horizontal {

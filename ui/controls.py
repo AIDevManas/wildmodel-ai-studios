@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -68,10 +69,10 @@ class ToggleSwitch(QAbstractButton):
             if self._hover:
                 fill = QColor(PALETTE["accent_hover"])
         else:
-            fill = QColor(255, 255, 255, 22 if self._hover else 16)
+            fill = QColor(255, 255, 255, 32 if self._hover else 24)
         painter.fillPath(path, fill)
         if not checked:
-            painter.setPen(QPen(QColor(255, 255, 255, 20), 1))
+            painter.setPen(QPen(QColor(255, 255, 255, 32), 1))
             painter.drawPath(path)
 
         knob_size = 16
@@ -214,6 +215,62 @@ class DropZone(QWidget):
         if event.button() == Qt.LeftButton:
             self.browseRequested.emit()
         super().mousePressEvent(event)
+
+
+class SliderRow(QWidget):
+    """A labelled slider with a live value chip."""
+
+    valueChanged = Signal(int)
+
+    def __init__(
+        self,
+        label: str,
+        minimum: int,
+        maximum: int,
+        value: int,
+        suffix: str = "",
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._suffix = suffix
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.label = QLabel(label)
+        self.label.setFont(_font(12))
+        self.label.setStyleSheet(f"color: {PALETTE['muted']};")
+        self.value_chip = QLabel()
+        self.value_chip.setObjectName("valueChip")
+        self.value_chip.setFont(_font(10, QFont.DemiBold))
+        self.value_chip.setAlignment(Qt.AlignCenter)
+        head.addWidget(self.label)
+        head.addStretch(1)
+        head.addWidget(self.value_chip)
+        layout.addLayout(head)
+
+        self.slider = QSlider(Qt.Horizontal)
+        self.slider.setRange(int(minimum), int(maximum))
+        self.slider.setValue(int(value))
+        self.slider.setAccessibleName(label)
+        self.slider.valueChanged.connect(self._on_value)
+        layout.addWidget(self.slider)
+        self._render(value)
+
+    def _render(self, value: int) -> None:
+        self.value_chip.setText(f"{value}{self._suffix}")
+
+    def _on_value(self, value: int) -> None:
+        self._render(value)
+        self.valueChanged.emit(int(value))
+
+    def value(self) -> int:
+        return int(self.slider.value())
+
+    def set_value(self, value: int) -> None:
+        self.slider.setValue(int(value))
 
 
 class Sparkline(QWidget):
