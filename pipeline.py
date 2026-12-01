@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import random
+import re
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -603,4 +604,222 @@ def build_dataset(
         val=val_total,
         fallbacks=fallbacks,
         skipped=skipped,
+    )
+
+
+@dataclass
+class TrainConfig:
+    base_model: str = "yolo11n-cls.pt"
+    epochs: int = 30
+    imgsz: int = 224
+    batch: int = 16
+    device: str = "auto"
+
+
+@dataclass
+class TrainResult:
+    run_dir: Path | None
+    best: Path | None
+    top1: float | None
+    top5: float | None
+    history: list[dict]
+    cancelled: bool = False
+
+
+class TrainingUnavailable(RuntimeError):
+    pass
+
+
+class TrainingCancelled(RuntimeError):
+    pass
+
+
+def _can_import(module_name: str) -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(module_name) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _yolo_class():
+    if not _can_import("ultralytics"):
+        raise TrainingUnavailable(
+            "Install requirements-train.txt to train a model. "
+            "The rest of the studio still works without it."
+        )
+    from ultralytics import YOLO
+
+    return YOLO
+
+
+def training_available() -> tuple[bool, str]:
+    if not _can_import("ultralytics"):
+        return False, (
+            "Install requirements-train.txt to train a model: "
+            "pip install -r requirements-train.txt"
+        )
+    return True, "YOLO11 classification is ready."
+
+
+def next_run_dir(runs_root: Path) -> Path:
+    runs_root = Path(runs_root)
+    runs_root.mkdir(parents=True, exist_ok=True)
+    highest = 0
+    for entry in runs_root.iterdir():
+        match = re.fullmatch(r"run-(\d+)", entry.name)
+        if match and entry.is_dir():
+            highest = max(highest, int(match.group(1)))
+    return runs_root / f"run-{highest + 1:02d}"
+
+
+def parse_results_csv(path: Path) -> list[dict]:
+    rows: list[dict] = []
+    if not Path(path).exists():
+        return rows
+    with Path(path).open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        for raw in reader:
+            row = {
+                (key or "").strip(): (value or "").strip()
+                for key, value in raw.items()
+            }
+            try:
+                epoch = int(float(row.get("epoch") or 0))
+            except ValueError:
+                continue
+            if epoch <= 0:
+                continue
+            rows.append(
+                {
+                    "epoch": epoch,
+                    "top1": _as_float(row.get("metrics/accuracy_top1")),
+                    "top5": _as_float(row.get("metrics/accuracy_top5")),
+                    "loss": _as_float(
+                        row.get("train/loss")
+                        or row.get("val/loss")
+                        or row.get("loss")
+                    ),
+                }
+            )
+    return rows
+
+
+def _as_float(value) -> float | None:
+    if value in (None, ""):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def train_classifier(
+    paths: Paths,
+    manifest: Manifest,
+    config: TrainConfig,
+    ctx: TaskContext | None = None,
+) -> TrainResult:
+    context = ctx or TaskContext()
+    paths.ensure()
+    class_folders = (
+        [path for path in paths.train_dir.iterdir() if path.is_dir()]
+        if paths.train_dir.exists()
+        else []
+    )
+    if not class_folders:
+        raise ValueError("Build the dataset before training: no training images found.")
+    if not paths.val_dir.exists() or not any(paths.val_dir.iterdir()):
+        raise ValueError("Build the dataset before training: no validation images found.")
+
+    yolo_class = _yolo_class()
+    run_dir = next_run_dir(paths.runs_dir)
+    history: list[dict] = []
+    cancelled = False
+    total_epochs = max(1, int(config.epochs))
+
+    def on_epoch_end(trainer) -> None:
+        if context.cancelled():
+            raise TrainingCancelled("Training cancelled.")
+        metrics = getattr(trainer, "metrics", {}) or {}
+        epoch_number = int(getattr(trainer, "epoch", 0)) + 1
+        row = {
+            "epoch": epoch_number,
+            "top1": _as_float(metrics.get("metrics/accuracy_top1")) or 0.0,
+            "top5": _as_float(metrics.get("metrics/accuracy_top5")) or 0.0,
+            "loss": _as_float(
+                metrics.get("train/loss", metrics.get("loss"))
+            ) or 0.0,
+        }
+        history.append(row)
+        context.emit("epoch", row)
+        context.progress(
+            min(100, round(100 * epoch_number / total_epochs)),
+            f"Epoch {epoch_number} of {total_epochs}: top-1 {row['top1']:.2f}",
+        )
+
+    model = yolo_class(config.base_model)
+    supports_append = hasattr(model, "add_callback")
+    if supports_append:
+        model.add_callback("on_train_epoch_end", on_epoch_end)
+
+    kwargs = {
+        "data": str(paths.dataset_dir),
+        "project": str(paths.runs_dir),
+        "name": run_dir.name,
+        "exist_ok": False,
+        "epochs": total_epochs,
+        "imgsz": int(config.imgsz),
+        "batch": int(config.batch),
+        "plots": False,
+        "verbose": False,
+    }
+    if config.device and config.device != "auto":
+        kwargs["device"] = config.device
+    if not supports_append:
+        kwargs["callbacks"] = {"on_train_epoch_end": on_epoch_end}
+
+    try:
+        model.train(**kwargs)
+    except TrainingCancelled:
+        cancelled = True
+        context.log("WARN", "Training cancelled; the latest checkpoint was kept.")
+    finally:
+        actual_run = Path(getattr(getattr(model, "trainer", None), "save_dir", run_dir))
+        if not actual_run.exists():
+            actual_run = run_dir
+        parsed = parse_results_csv(actual_run / "results.csv")
+        if parsed:
+            history = parsed
+        best = actual_run / "weights" / "best.pt"
+        best_path = best if best.exists() else None
+        top1 = history[-1]["top1"] if history else None
+        top5 = history[-1]["top5"] if history else None
+        manifest.set(
+            "training",
+            {
+                "run": str(actual_run.relative_to(paths.root))
+                if actual_run.is_relative_to(paths.root)
+                else str(actual_run),
+                "best": str(best_path.relative_to(paths.root))
+                if best_path is not None and best_path.is_relative_to(paths.root)
+                else (str(best_path) if best_path else None),
+                "base_model": config.base_model,
+                "epochs": total_epochs,
+                "top1": top1,
+                "top5": top5,
+                "cancelled": cancelled,
+                "history": history,
+            },
+        )
+        manifest.save()
+
+    return TrainResult(
+        run_dir=actual_run,
+        best=best_path,
+        top1=top1,
+        top5=top5,
+        history=history,
+        cancelled=cancelled,
     )
