@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import csv
 import io
+import random
+import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 from urllib.parse import urlparse
 
+import cv2
 import requests
 from PIL import Image
 from pyinaturalist import (
@@ -19,6 +22,7 @@ from pyinaturalist import (
     get_taxa_autocomplete,
 )
 
+from detector import Detector, crop_regions, select_primary
 from project import Manifest, Paths, RegionSpec, TaskContext, unique_species_folder
 
 ALLOWED_LICENSES = {"cc0", "cc-by", "cc-by-sa", "cc-by-nc", "cc-by-nc-sa"}
@@ -407,3 +411,196 @@ def download_photos(
         context.log("WARN", "Download cancelled; completed photos were kept.")
     context.progress(100, f"{summary.downloaded} photos downloaded")
     return summary
+
+
+@dataclass
+class CropSummary:
+    images: int = 0
+    crops: int = 0
+    fallbacks: int = 0
+    empty: int = 0
+    per_species: dict[str, int] = field(default_factory=dict)
+
+
+IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+def crop_raw(
+    paths: Paths,
+    manifest: Manifest,
+    detector: Detector,
+    padding: float = 0.2,
+    min_confidence: float = 0.25,
+    fallback: bool = True,
+    ctx: TaskContext | None = None,
+) -> CropSummary:
+    """Keep the single best animal crop per raw image."""
+    context = ctx or TaskContext()
+    paths.ensure()
+    if paths.cropped_dir.exists():
+        shutil.rmtree(paths.cropped_dir)
+    paths.cropped_dir.mkdir(parents=True, exist_ok=True)
+
+    raw_files = sorted(
+        path
+        for path in paths.raw_dir.rglob("*")
+        if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+    )
+    summary = CropSummary()
+    species_data = manifest.get("species")
+    if not isinstance(species_data, dict):
+        species_data = {}
+
+    for index, source in enumerate(raw_files, start=1):
+        if context.cancelled():
+            context.log("WARN", "Cropping cancelled; finished crops were kept.")
+            break
+        folder = source.parent.name
+        image = cv2.imread(str(source))
+        if image is None:
+            summary.empty += 1
+            context.log("ERROR", f"Could not read {source.name}; skipped it.")
+            continue
+        height, width = image.shape[:2]
+        detections = [
+            detection
+            for detection in detector.detect(image)
+            if detection.confidence >= min_confidence
+        ]
+        primary = select_primary(detections, width, height)
+        destination_dir = paths.cropped_dir / folder
+        destination_dir.mkdir(parents=True, exist_ok=True)
+
+        if primary is not None:
+            crops = crop_regions(image, [primary], padding)
+            if crops:
+                destination = destination_dir / f"{source.stem}.jpg"
+                cv2.imwrite(
+                    str(destination), crops[0][1], [int(cv2.IMWRITE_JPEG_QUALITY), 95]
+                )
+                summary.crops += 1
+                summary.per_species[folder] = summary.per_species.get(folder, 0) + 1
+            else:
+                summary.empty += 1
+        elif fallback:
+            destination = destination_dir / f"{source.stem}__full.jpg"
+            shutil.copy2(source, destination)
+            summary.fallbacks += 1
+            summary.per_species[folder] = summary.per_species.get(folder, 0) + 1
+            context.log(
+                "WARN", f"No animal found in {source.name}; kept the full frame."
+            )
+        else:
+            summary.empty += 1
+            context.log("WARN", f"No animal found in {source.name}; skipped it.")
+
+        summary.images += 1
+        context.progress(
+            min(100, round(100 * index / max(1, len(raw_files)))),
+            f"Cropped {summary.crops + summary.fallbacks} of {len(raw_files)} images",
+        )
+
+    for key, record in species_data.items():
+        if not isinstance(record, dict):
+            continue
+        folder = record.get("folder")
+        record["cropped"] = summary.per_species.get(folder, 0)
+    manifest.set("crop", {
+        "images": summary.images,
+        "crops": summary.crops,
+        "fallbacks": summary.fallbacks,
+        "empty": summary.empty,
+        "padding": padding,
+        "min_confidence": min_confidence,
+    })
+    manifest.save()
+    context.progress(100, f"{summary.crops + summary.fallbacks} crops ready")
+    return summary
+
+
+@dataclass
+class DatasetSummary:
+    root: Path
+    classes: int
+    train: int
+    val: int
+    fallbacks: int
+    skipped: list[str] = field(default_factory=list)
+
+
+def build_dataset(
+    paths: Paths,
+    manifest: Manifest,
+    val_fraction: float = 0.2,
+    seed: int = 42,
+) -> DatasetSummary:
+    """Rebuild train/val with a deterministic, class-safe split."""
+    paths.ensure()
+    for directory in (paths.train_dir, paths.val_dir):
+        if directory.exists():
+            shutil.rmtree(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+
+    class_dirs = (
+        sorted(path for path in paths.cropped_dir.iterdir() if path.is_dir())
+        if paths.cropped_dir.exists()
+        else []
+    )
+    skipped: list[str] = []
+    accepted: list[str] = []
+    train_total = 0
+    val_total = 0
+    fallbacks = 0
+
+    for class_dir in class_dirs:
+        files = sorted(
+            path
+            for path in class_dir.iterdir()
+            if path.is_file() and path.suffix.lower() in IMAGE_SUFFIXES
+        )
+        fallbacks += sum(1 for path in files if path.stem.endswith("__full"))
+        if len(files) < 2:
+            skipped.append(class_dir.name)
+            continue
+        rng = random.Random(f"{seed}:{class_dir.name}")
+        shuffled = files[:]
+        rng.shuffle(shuffled)
+        val_count = max(1, round(len(shuffled) * val_fraction))
+        val_count = min(val_count, len(shuffled) - 1)
+        val_files = shuffled[:val_count]
+        train_files = shuffled[val_count:]
+        for split, selection in (("train", train_files), ("val", val_files)):
+            target = paths.dataset_dir / split / class_dir.name
+            target.mkdir(parents=True, exist_ok=True)
+            for source in selection:
+                shutil.copy2(source, target / source.name)
+        accepted.append(class_dir.name)
+        train_total += len(train_files)
+        val_total += len(val_files)
+
+    (paths.dataset_dir / "classes.txt").write_text(
+        "\n".join(accepted) + ("\n" if accepted else ""), encoding="utf-8"
+    )
+    manifest.set(
+        "dataset",
+        {
+            "root": str(paths.dataset_dir.relative_to(paths.root)),
+            "classes": len(accepted),
+            "names": accepted,
+            "train": train_total,
+            "val": val_total,
+            "fallbacks": fallbacks,
+            "skipped": skipped,
+            "val_fraction": val_fraction,
+            "seed": seed,
+        },
+    )
+    manifest.save()
+    return DatasetSummary(
+        root=paths.dataset_dir,
+        classes=len(accepted),
+        train=train_total,
+        val=val_total,
+        fallbacks=fallbacks,
+        skipped=skipped,
+    )
