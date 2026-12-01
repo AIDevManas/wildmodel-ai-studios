@@ -202,6 +202,18 @@ QFrame#divider {
     min-height: 1px;
 }
 
+QFrame#splitTrain {
+    background-color: $accent;
+    border: none;
+    border-radius: 3px;
+}
+
+QFrame#splitVal {
+    background-color: rgba(255, 255, 255, 26%);
+    border: none;
+    border-radius: 3px;
+}
+
 QPushButton {
     min-height: 38px;
     padding: 0 16px;

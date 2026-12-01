@@ -562,17 +562,20 @@ class MainWindow(QMainWindow):
         return edges
 
     def eventFilter(self, obj, event) -> bool:
-        if (
-            event.type() == QEvent.MouseButtonPress
-            and event.button() == Qt.LeftButton
-            and not self.isMaximized()
-            and isinstance(obj, QWidget)
-            and obj.window() is self
-        ):
-            edges = self._edges_at(event.globalPosition().toPoint())
-            if edges and self.windowHandle() is not None:
-                self.windowHandle().startSystemResize(edges)
-                return True
+        try:
+            if (
+                event.type() == QEvent.MouseButtonPress
+                and event.button() == Qt.LeftButton
+                and not self.isMaximized()
+                and isinstance(obj, QWidget)
+                and obj.window() is self
+            ):
+                edges = self._edges_at(event.globalPosition().toPoint())
+                if edges and self.windowHandle() is not None:
+                    self.windowHandle().startSystemResize(edges)
+                    return True
+        except RuntimeError:
+            return False
         return super().eventFilter(obj, event)
 
     def closeEvent(self, event) -> None:
