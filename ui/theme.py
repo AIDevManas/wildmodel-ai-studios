@@ -284,6 +284,27 @@ QPushButton#link:hover {
     color: $accent_hover;
 }
 
+QPushButton[segment="true"] {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-height: 30px;
+    padding: 0 10px;
+    color: $muted;
+    font-weight: 500;
+}
+
+QPushButton[segment="true"]:hover {
+    background-color: rgba(255, 255, 255, 5%);
+    color: $text;
+}
+
+QPushButton[segment="true"]:checked {
+    background-color: rgba(70, 227, 160, 14%);
+    border-color: rgba(70, 227, 160, 32%);
+    color: $text;
+}
+
 QToolButton {
     border: 1px solid transparent;
     border-radius: 8px;
