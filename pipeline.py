@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Iterator
+import csv
+import io
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Iterator
+from urllib.parse import urlparse
 
+import requests
+from PIL import Image
 from pyinaturalist import (
     get_observation_species_counts,
     get_observations,
@@ -12,7 +19,7 @@ from pyinaturalist import (
     get_taxa_autocomplete,
 )
 
-from project import RegionSpec
+from project import Manifest, Paths, RegionSpec, TaskContext, unique_species_folder
 
 ALLOWED_LICENSES = {"cc0", "cc-by", "cc-by-sa", "cc-by-nc", "cc-by-nc-sa"}
 
@@ -197,3 +204,206 @@ class INatClient:
             produced += 1
             if produced >= cap:
                 return
+
+
+@dataclass
+class DownloadSummary:
+    downloaded: int = 0
+    skipped: int = 0
+    failed: int = 0
+    per_species: dict[str, int] = field(default_factory=dict)
+
+
+USER_AGENT = "MANASAIDEV-Wildlife-Studio/1.0 (regional classifier; local research tool)"
+
+
+def _download_bytes(url: str, timeout: int = 30) -> bytes:
+    response = requests.get(
+        url, timeout=timeout, headers={"User-Agent": USER_AGENT}
+    )
+    response.raise_for_status()
+    return response.content
+
+
+def _fetch_with_retries(url: str, fetch: Callable[[str], bytes], ctx: TaskContext) -> bytes | None:
+    last_error: Exception | None = None
+    for attempt in range(1, 4):
+        try:
+            return fetch(url)
+        except Exception as exc:  # network, TLS, timeout, HTTP
+            last_error = exc
+            if attempt < 3:
+                ctx.log("WARN", f"Photo attempt {attempt} failed: {exc}")
+                time.sleep(0.4 * attempt)
+    ctx.log("ERROR", f"Gave up on {url}: {last_error}")
+    return None
+
+
+def _append_credit(path: Path, row: dict) -> None:
+    fields = [
+        "species",
+        "common_name",
+        "photo_id",
+        "license",
+        "attribution",
+        "observed_on",
+        "source",
+        "file",
+    ]
+    new_file = not path.exists()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        if new_file:
+            writer.writeheader()
+        writer.writerow({name: row.get(name, "") for name in fields})
+
+
+def download_photos(
+    paths: Paths,
+    manifest: Manifest,
+    client: INatClient,
+    region: RegionSpec,
+    species: list[SpeciesPreview],
+    cap: int = 60,
+    licensed_only: bool = True,
+    ctx: TaskContext | None = None,
+    fetch: Callable[[str], bytes] | None = None,
+) -> DownloadSummary:
+    """Download one photo per observation and record attribution."""
+    context = ctx or TaskContext()
+    fetcher = fetch or _download_bytes
+    paths.ensure()
+    manifest.set("region", region.to_dict())
+    species_data = manifest.get("species")
+    if not isinstance(species_data, dict):
+        species_data = {}
+        manifest.set("species", species_data)
+    downloads = manifest.get("downloads")
+    if not isinstance(downloads, list):
+        downloads = []
+        manifest.set("downloads", downloads)
+
+    known_photo_ids = {
+        int(entry.get("photo_id"))
+        for entry in downloads
+        if isinstance(entry, dict) and entry.get("photo_id") is not None
+    }
+    existing_folders = {
+        entry.get("folder") for entry in species_data.values() if entry.get("folder")
+    }
+
+    summary = DownloadSummary()
+    total_planned = sum(max(1, min(cap, item.observed or cap)) for item in species)
+    completed = 0
+    cancelled = False
+
+    try:
+        for item in species:
+            if context.cancelled():
+                cancelled = True
+                break
+            key = str(item.taxon_id)
+            record = species_data.get(key) or {}
+            folder = record.get("folder") or unique_species_folder(
+                item.scientific_name, item.taxon_id, existing_folders
+            )
+            existing_folders.add(folder)
+            record.update(
+                {
+                    "taxon_id": item.taxon_id,
+                    "scientific_name": item.scientific_name,
+                    "common_name": item.common_name,
+                    "folder": folder,
+                    "observed": item.observed,
+                }
+            )
+            record.setdefault("downloaded", 0)
+            species_data[key] = record
+            summary.per_species.setdefault(folder, 0)
+            destination_dir = paths.raw_dir / folder
+            destination_dir.mkdir(parents=True, exist_ok=True)
+
+            for photo in client.iter_species_photos(
+                region, item, cap=cap, licensed_only=licensed_only
+            ):
+                if context.cancelled():
+                    cancelled = True
+                    break
+                suffix = Path(urlparse(photo.url).path).suffix.lower()
+                if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+                    suffix = ".jpg"
+                stem = photo.photo_id or photo.observation_id
+                destination = destination_dir / f"{stem}{suffix}"
+                if destination.exists() or photo.photo_id in known_photo_ids:
+                    summary.skipped += 1
+                    completed += 1
+                    continue
+
+                payload = _fetch_with_retries(photo.url, fetcher, context)
+                if payload is None:
+                    summary.failed += 1
+                    completed += 1
+                    context.progress(
+                        min(100, round(100 * completed / max(1, total_planned))),
+                        f"Skipped an unreadable photo of {item.scientific_name}",
+                    )
+                    continue
+                try:
+                    Image.open(io.BytesIO(payload)).verify()
+                except Exception as exc:
+                    summary.failed += 1
+                    completed += 1
+                    context.log(
+                        "ERROR", f"Downloaded file is not an image ({photo.url}): {exc}"
+                    )
+                    continue
+
+                temporary = destination.with_name(destination.name + ".part")
+                try:
+                    temporary.write_bytes(payload)
+                    temporary.replace(destination)
+                finally:
+                    if temporary.exists():
+                        temporary.unlink()
+
+                downloads.append(
+                    {
+                        "photo_id": photo.photo_id,
+                        "observation_id": photo.observation_id,
+                        "taxon_id": item.taxon_id,
+                        "species": item.scientific_name,
+                        "common_name": item.common_name,
+                        "folder": folder,
+                        "file": str(destination.relative_to(paths.root)),
+                        "license": photo.license_code,
+                        "attribution": photo.attribution,
+                        "observed_on": photo.observed_on,
+                        "source": photo.source_page,
+                    }
+                )
+                known_photo_ids.add(photo.photo_id)
+                record["downloaded"] = int(record.get("downloaded") or 0) + 1
+                summary.downloaded += 1
+                summary.per_species[folder] += 1
+                completed += 1
+                _append_credit(
+                    paths.root / "CREDITS.csv",
+                    {
+                        **downloads[-1],
+                        "license": photo.license_code,
+                    },
+                )
+                context.progress(
+                    min(100, round(100 * completed / max(1, total_planned))),
+                    f"{summary.downloaded} photos downloaded",
+                )
+            if cancelled:
+                break
+    finally:
+        manifest.save()
+
+    if cancelled:
+        context.log("WARN", "Download cancelled; completed photos were kept.")
+    context.progress(100, f"{summary.downloaded} photos downloaded")
+    return summary
