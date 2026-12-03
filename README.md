@@ -1,139 +1,181 @@
-# MANAS AUTOMATIONS — WildModel AI Studios
+<div align="center">
 
-A local-first desktop application for building region-specific wildlife classifiers from iNaturalist research-grade observations.
+# WildModel AI Studios
 
-Instead of training against thousands of species your cameras will never see, WildModel AI Studios focuses on one region at a time:
+**Local-first desktop studio for building region-specific wildlife YOLO classifiers from iNaturalist observations.**
 
-1. **Fetch** — Search an iNaturalist place (or enter a SW/NE bounding box), switch between Street / Topographic / Satellite map layers, filter by taxon, automatically view species with research-grade observation counts, and download one photo per observation with licence and attribution tracking.
-2. **Crop** — Isolate the primary animal in each photo using MegaDetector, YOLO11 COCO animals (`yolo11n/s/m/l/x` + YOLOv8), or a whole-frame fallback, with configurable padding and confidence thresholds.
-3. **Train** — Build a deterministic, class-safe 80/20 train/validation split (`seed=42`) and fine-tune a `YOLO11-cls` / `YOLOv8-cls` model with live per-epoch metrics and cancellation support.
-4. **Infer** — Score single images, folders, videos, or a watched camera-trap folder, with optional polygon ROI filtering, annotated outputs, and CSV export.
+[![Built by MANASAUTOMATIONS](https://img.shields.io/badge/Built%20by-MANASAUTOMATIONS-0F172A?style=for-the-badge)](https://github.com/AIDevManas)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-2563EB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![PySide6 Desktop](https://img.shields.io/badge/UI-PySide6%20Desktop-10B981?style=for-the-badge)](https://doc.qt.io/qtforpython-6/)
+[![YOLO11 & YOLOv8](https://img.shields.io/badge/Models-YOLO11%20%7C%20YOLOv8%20%7C%20MegaDetector-F59E0B?style=for-the-badge)](https://docs.ultralytics.com/)
+[![OS Support](https://img.shields.io/badge/OS-Linux%20%7C%20Windows%20%7C%20macOS-475569?style=for-the-badge)](#standalone-installers)
 
-## Walkthrough & Previews
+[Walkthrough & Previews](#walkthrough--live-previews) · [Four Stations](#the-four-stations) · [Quick Start](#quick-start) · [Standalone Installers](#standalone-installers) · [Workspace Layout](#workspace-layout)
 
-> Full 55s walkthrough video with voiceover: [`docs/wildmodel-walkthrough.mp4`](docs/wildmodel-walkthrough.mp4)
+</div>
 
-| 1. Fetch & Interactive Map | 2. Crop & YOLO Model Picker |
-| :---: | :---: |
-| ![Fetch & Interactive Map](docs/screenshots/01-fetch-map.gif) | ![Crop & YOLO Model Picker](docs/screenshots/02-crop-yolo.gif) |
+---
 
-| 3. Train Split & Live Metrics | 4. Infer, Polygon ROI & Predictions |
-| :---: | :---: |
-| ![Train Split & Live Metrics](docs/screenshots/03-train-split.gif) | ![Infer, Polygon ROI & Predictions](docs/screenshots/04-infer-roi.gif) |
+Instead of training generic models against thousands of species your camera traps will never encounter, **WildModel AI Studios** focuses on one ecological region at a time — taking you from iNaturalist place search and animal detection cropping to fine-tuned `YOLO11-cls` / `YOLOv8-cls` inference completely on your own machine.
 
-## Installation
+## Walkthrough & Live Previews
 
-### 1. Light GUI and dataset stack (required)
+> **Full Video Walkthrough (55s with AI voiceover):** [`docs/wildmodel-walkthrough.mp4`](docs/wildmodel-walkthrough.mp4)
 
-Runs the full desktop studio, iNaturalist search/preview/download, whole-frame cropping, dataset splitting, and UI previews (~400 MB):
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>1. Fetch &amp; Interactive Map</strong><br>
+      <sub>Search iNaturalist regions, switch OSM / Topo / Satellite layers, draw SW–NE boxes &amp; download licensed photos</sub><br><br>
+      <img src="docs/screenshots/01-fetch-map.gif" alt="Fetch station with interactive map and iNaturalist species preview" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>2. Crop &amp; Animal Detection</strong><br>
+      <sub>Isolate subjects with MegaDetector v6 or 10 YOLO COCO animal weights with smart padding</sub><br><br>
+      <img src="docs/screenshots/02-crop-yolo.gif" alt="Crop station selecting YOLO animal detection weights" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>3. Train Custom Classifier</strong><br>
+      <sub>Build deterministic 80/20 splits and fine-tune YOLO11-cls / YOLOv8-cls with live epoch curves</sub><br><br>
+      <img src="docs/screenshots/03-train-split.gif" alt="Train station building split and plotting live training metrics" width="100%">
+    </td>
+    <td align="center" width="50%">
+      <strong>4. Infer &amp; Polygon ROI</strong><br>
+      <sub>Score photos, folders, videos, or watched camera-trap folders with custom polygon ROIs &amp; CSV export</sub><br><br>
+      <img src="docs/screenshots/04-infer-roi.gif" alt="Infer station drawing polygon ROI and reviewing predictions" width="100%">
+    </td>
+  </tr>
+</table>
+
+---
+
+## The Four Stations
+
+| Station | Capabilities |
+| :--- | :--- |
+| **1. Fetch** | Unified **iNaturalist Place Search** + interactive Web Mercator map (**OSM**, **Topo**, **Satellite**). Click regions or draw SW–NE bounding boxes, filter by taxon, automatically view species & research-grade counts, and download **1 photo per observation** (`order_by="votes"`) with full licence & attribution logging in `CREDITS.csv`. |
+| **2. Crop** | Primary animal detection & padded cropping using **MegaDetector v6** (`pytorchwildlife`), **10 YOLO COCO animal weights** (`yolo11n/s/m/l/x.pt`, `yolov8n/s/m/l/x.pt` across COCO classes 14–23), or automatic **Full frame** fallback when no animal exceeds confidence / `1%` minimum-area thresholds. |
+| **3. Train** | Deterministic class-safe **80/20** train/validation split (`seed=42`) and fine-tuning across **10 classifier weights** (`yolo11n/s/m/l/x-cls.pt`, `yolov8n/s/m/l/x-cls.pt`), selectable image sizes (`160`, `224`, `320`, `416`), hardware routing (`Auto`, `CPU`, `GPU 0`, `GPU 1`), live per-epoch loss/top-1 sparkline, and safe cancellation. |
+| **4. Infer** | Run predictions on a **single photo**, **folder**, **video**, or **watched camera-trap folder**, draw an optional **polygon ROI** directly on frame previews, render top predictions on annotated exports, and write structured `results.csv` logs. |
+
+---
+
+## Quick Start
+
+### Option 1 — Auto-Bootstrap Launcher (Recommended)
+
+Double-click or run your OS launcher. On first run from source, [`bootstrap.py`](bootstrap.py) creates `.venv` and installs [`requirements.txt`](requirements.txt) automatically:
+
+| OS | Launcher | Notes |
+| :--- | :--- | :--- |
+| **Linux** | `./run.sh` | Prepends `vendor/lib` for `libxcb-cursor.so.0` |
+| **Windows** | `run.bat` | Launches GUI via `.venv` or bootstraps on first run |
+| **macOS** | `run.command` | Double-clickable Finder launcher |
+
+When launched without `ultralytics` / `torch`, the **First-Run Environment Setup** dialog lets you choose:
+- **Install AI Pack** — installs `ultralytics`, `torch`, and `torchvision` (plus optional `pytorchwildlife`) with live progress (into `.venv` from source, or a per-user `ml_env` directory in packaged builds).
+- **Skip for now** — starts immediately in **Light Mode** (Fetch, Full-Frame Crop, and 80/20 Dataset Split).
+
+*(Pass `--skip-setup` to bypass the first-run setup prompt, or reopen it anytime from `⋯` → **Install AI Pack (YOLO11 + PyTorch)…**.)*
+
+### Option 2 — Manual Python Setup
 
 ```bash
+# 1. Core Desktop Studio & iNaturalist / Map Stack (~400 MB)
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-```
 
-### 2. Optional ML training, detection, and inference stack
-
-Adds `ultralytics`, `torch`, and `torchvision` for YOLO11 animal detection, classification training, and model inference:
-
-```bash
+# 2. Optional YOLO11 / YOLOv8 Detection, Training & Inference
 .venv/bin/pip install -r requirements-train.txt
-```
 
-For MegaDetector support, also install `pytorchwildlife`:
-
-```bash
+# 3. Optional MegaDetector v6 Support
 .venv/bin/pip install pytorchwildlife
+
+# Launch
+./run.sh
 ```
 
-Without `requirements-train.txt`, the studio still launches cleanly, lets you fetch/crop/split data using full frames, and displays clear install guidance on the Crop and Train pages instead of crashing.
+---
 
-## Launching & First-Run Auto-Install
+## Standalone Installers
 
-Double-click or run the launcher for your OS:
+Native PyInstaller bundles can be built per OS or automated across Linux, Windows, and macOS via [`.github/workflows/release.yml`](.github/workflows/release.yml):
 
-- **Linux:** `./run.sh` (prepends `vendor/lib` for `libxcb-cursor.so.0`)
-- **Windows:** `run.bat`
-- **macOS:** `run.command`
+| Platform | Build Command | Output Artifact |
+| :--- | :--- | :--- |
+| **Linux** | `bash packaging/build_linux_appimage.sh` | `dist/WildModel-AI-Studios-x86_64.AppImage` |
+| **Windows** | `pwsh packaging/build_windows.ps1` | `dist/WildModel-AI-Studios.exe` |
+| **macOS** | `bash packaging/build_macos.sh` | `dist/WildModel-AI-Studios-macOS.dmg` |
 
-On the **first run from source**, the launcher automatically invokes `bootstrap.py` to create `.venv` and install `requirements.txt`.
+---
 
-When the studio opens for the first time without `ultralytics` / `torch`, a **First-Run Environment Setup** dialog appears (and is always reachable later from the `⋯` menu → **Install AI Pack (YOLO11 + PyTorch)…**):
-- **Install AI Pack** downloads `ultralytics`, `torch`, and `torchvision` (plus optional `pytorchwildlife` MegaDetector) with live progress — into `.venv` when running from source, or into a per-user `ml_env` directory when running as a standalone `.exe`, `.app`, or `.AppImage`.
-- **Skip for now** launches immediately in Light Mode (Fetch + Full-Frame Crop + Dataset Split).
+## Keyboard Shortcuts
 
-Pass `--skip-setup` to skip the first-run dialog.
+- **`Ctrl + 1` … `Ctrl + 4`** — Switch between Fetch, Crop, Train, and Infer stations
+- **`Ctrl + L`** — Toggle the Activity log drawer
+- **`Backspace` / `Delete` / `Esc`** *(inside ROI editor)* — Undo last vertex or clear ROI polygon
 
-## Building Standalone Installers (.exe, macOS .dmg, Linux .AppImage)
-
-PyInstaller bundles must be built natively on each target OS (or automatically across all three OSes via `.github/workflows/release.yml`):
-
-- **Linux `.AppImage`:** `bash packaging/build_linux_appimage.sh` → `dist/WildModel-AI-Studios-x86_64.AppImage`
-- **Windows `.exe`:** `pwsh packaging/build_windows.ps1` → `dist/WildModel-AI-Studios.exe`
-- **macOS `.app` & `.dmg`:** `bash packaging/build_macos.sh` → `dist/WildModel-AI-Studios-macOS.dmg`
-
-Keyboard shortcuts:
-- `Ctrl+1` … `Ctrl+4`: switch between Fetch, Crop, Train, and Infer stations
-- `Ctrl+L`: toggle the Activity log drawer
-- `Backspace` / `Delete` / `Esc` inside the ROI editor: undo last vertex or clear ROI
+---
 
 ## Workspace Layout
 
-All project data lives locally under `wildlife_project/`:
+All regional data stays cleanly under `wildlife_project/`:
 
-- `raw/<species>/` — downloaded iNaturalist photos (`<photo_id>.<ext>`)
-- `cropped/<species>/` — padded primary animal crops (`<stem>__full.jpg` for whole-frame fallbacks)
-- `dataset/train|val/<species>/` and `dataset/classes.txt` — deterministic 80/20 split
-- `runs/run-NN/` — non-overwriting YOLO11-cls training runs and `weights/best.pt`
-- `exports/` — annotated images/videos, `results.csv`, and `.watch_state.json`
-- `manifest.json` — atomic project state tracking region, species, counts, training metrics, and ROI
-- `CREDITS.csv` — append-only attribution and licence log
+```text
+wildlife_project/
+├── raw/<species>/             # Downloaded iNaturalist photos (<photo_id>.<ext>)
+├── cropped/<species>/         # Padded primary crops (<stem>__full.jpg on fallback)
+├── dataset/
+│   ├── train/<species>/       # Deterministic 80% split (seed=42)
+│   ├── val/<species>/         # Deterministic 20% split (no observation leakage)
+│   └── classes.txt
+├── runs/run-NN/weights/best.pt
+├── exports/                   # Annotated media, results.csv, .watch_state.json
+├── manifest.json              # Atomic workspace state, metrics & ROI metadata
+└── CREDITS.csv                # Append-only CC licence & observer attribution log
+```
 
-Each workspace holds one region. To switch regions after downloading photos, use **Reset workspace** from the warning banner on the Fetch page.
+> [!NOTE]
+> Each workspace tracks one region at a time. To switch regions after downloading photos, click **Reset workspace** on the Fetch banner (clears generated directories, `manifest.json`, and `CREDITS.csv`).
 
-## Licences and Attribution
+---
 
-- By default, **Licensed photos only** is enabled and downloads only `cc0`, `cc-by`, `cc-by-sa`, `cc-by-nc`, and `cc-by-nc-sa` photos (excluding no-derivatives).
-- Every downloaded photo records its photo ID, observation URL, licence code, observer attribution, and observation date in `manifest.json` and `CREDITS.csv`.
-- Downloads take one photo per observation (`order_by="votes"`) so shots from the same observation cannot leak across train and validation splits.
+## Licences, Attribution & Fallbacks
 
-## Detector Fallback Behaviour
+- **Attribution-safe defaults:** **Licensed photos only** is enabled by default, keeping only `cc0`, `cc-by`, `cc-by-sa`, `cc-by-nc`, and `cc-by-nc-sa` photos (excluding no-derivatives).
+- **Zero train/val leakage:** Downloads keep a single top-voted photo per observation ID so shots of the same animal sighting never split across train and validation sets.
+- **Crop detector fallback order (`Auto`):** **MegaDetector v6** → **YOLO11 COCO animals** (`yolo11n.pt`) → **Full frame** copy.
+- **Hardware friendly:** Runs dataset prep smoothly on CPU and trains cleanly on 4 GB VRAM laptops (`yolo11n-cls.pt`, `imgsz=224`, `batch=16`).
 
-On the Crop station, **Auto** selects the strongest available detector:
+---
 
-1. **MegaDetector** (`PytorchWildlife`, if `pytorchwildlife` is installed)
-2. **YOLO11 COCO animals** (`yolo11n.pt`, filtered to COCO animal classes 14–23, if `ultralytics` is installed)
-3. **Full frame** (copies the full image when neither ML backend is installed, or marks `<stem>__full.jpg` when fallback is enabled and no animal exceeds the confidence and 1% minimum-area thresholds)
-
-## Hardware Notes
-
-- Designed to run comfortably on CPU for data preparation and small-GPU laptops (e.g. 4 GB VRAM with `yolo11n-cls.pt`, `imgsz=224`, `batch=16`).
-- Select `Auto (CUDA, then CPU)`, `CPU`, `GPU 0`, or `GPU 1` on the Train page.
-
-## Verification and Scripts
-
-Run the unit and offscreen Qt test suite:
+## Development & Verification
 
 ```bash
+# Run unit & offscreen Qt integration test suite
 .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/pytest -q
-```
 
-Preview all four stations with synthetic data (outputs PNGs at `1360x860` and `1120x720`):
+# Render offscreen UI previews across all four stations
+.venv/bin/python scripts/preview_ui.py --out /tmp/wildmodel-previews
 
-```bash
-.venv/bin/python scripts/preview_ui.py --out docs/screenshots
-```
-
-Run an end-to-end live iNaturalist API smoke test in a temporary directory:
-
-```bash
+# Run end-to-end live iNaturalist API smoke test in a temp directory
 QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/live_smoke.py --place "Serengeti" --download 3
 ```
 
-## Troubleshooting
+<details>
+<summary><strong>Troubleshooting</strong></summary>
 
-- **Qt `xcb` plugin fails to load (`libxcb-cursor.so.0` missing):** Always launch with `./run.sh`, which includes `vendor/lib` in `LD_LIBRARY_PATH`, or install `libxcb-cursor0` via your system package manager.
-- **Training or detection buttons disabled / amber banner shown:** Install the optional ML dependencies with `.venv/bin/pip install -r requirements-train.txt`.
-- **iNaturalist rate limits or transient HTTP errors:** Failed image downloads retry 3 times with backoff and are logged without aborting the batch; re-running Download skips already-saved photo IDs and resumes cleanly.
-- **Want to start a different region:** Click **Reset workspace** on the Fetch banner to clear generated directories, `manifest.json`, and `CREDITS.csv` while preserving any unrelated notes in `wildlife_project/`.
+- **Qt `xcb` plugin error (`libxcb-cursor.so.0` missing):** Launch with `./run.sh` (includes `vendor/lib` in `LD_LIBRARY_PATH`) or install `libxcb-cursor0` via your system package manager.
+- **Detection / Training buttons disabled or amber banner shown:** Click **Install AI Pack** from the `⋯` menu or run `.venv/bin/pip install -r requirements-train.txt`.
+- **Transient iNaturalist HTTP / rate-limit errors:** Image downloads automatically retry 3 times with backoff; re-running **Download** resumes cleanly by skipping saved photo IDs.
+
+</details>
+
+---
+
+<div align="center">
+  <sub>Built by <strong>MANASAUTOMATIONS</strong> · <a href="https://github.com/AIDevManas">github.com/AIDevManas</a></sub>
+</div>
