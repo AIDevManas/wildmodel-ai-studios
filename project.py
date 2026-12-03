@@ -6,13 +6,45 @@ import json
 import os
 import re
 import shutil
+import sys
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
 PROJECT_DIR = Path(__file__).resolve().parent
-WORKSPACE_DIR = PROJECT_DIR / "wildlife_project"
+
+
+def resource_dir() -> Path:
+    """Return bundled read-only asset root (PyInstaller _MEIPASS or source root)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and meipass:
+        return Path(meipass)
+    return PROJECT_DIR
+
+
+def user_data_dir() -> Path:
+    """Return a writable per-user data directory across Linux, macOS and Windows."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "MANAS AUTOMATIONS" / "WildModel AI Studios"
+
+
+def default_workspace_dir() -> Path:
+    """Choose the project workspace directory safely for source or packaged runs."""
+    override = os.environ.get("WILDMODEL_WORKSPACE", "").strip()
+    if override:
+        return Path(override).expanduser()
+    if getattr(sys, "frozen", False) or os.environ.get("APPIMAGE"):
+        return user_data_dir() / "wildlife_project"
+    return PROJECT_DIR / "wildlife_project"
+
+
+WORKSPACE_DIR = default_workspace_dir()
 
 GENERATED_DIRS = ("raw", "cropped", "dataset", "runs", "exports")
 
@@ -220,6 +252,7 @@ def reset_workspace(paths: Paths) -> None:
             shutil.rmtree(target)
         elif target.exists():
             target.unlink()
-    if paths.manifest_path.exists():
-        paths.manifest_path.unlink()
+    for filename in (paths.manifest_path, paths.root / "CREDITS.csv"):
+        if filename.exists():
+            filename.unlink()
     paths.ensure()

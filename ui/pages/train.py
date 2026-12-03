@@ -36,11 +36,22 @@ from pipeline import (
 )
 from project import Manifest, Paths
 from ui.controls import SliderRow, Sparkline
-from ui.theme import PALETTE
+from ui.theme import PALETTE, svg_icon
 from ui.widgets import Banner, GlassCard, StatTile, _font
 
-MODELS = ("yolo11n-cls.pt", "yolo11s-cls.pt", "yolo11m-cls.pt")
-IMAGE_SIZES = (160, 224, 320)
+MODELS = (
+    "yolo11n-cls.pt",
+    "yolo11s-cls.pt",
+    "yolo11m-cls.pt",
+    "yolo11l-cls.pt",
+    "yolo11x-cls.pt",
+    "yolov8n-cls.pt",
+    "yolov8s-cls.pt",
+    "yolov8m-cls.pt",
+    "yolov8l-cls.pt",
+    "yolov8x-cls.pt",
+)
+IMAGE_SIZES = (160, 224, 320, 416)
 DEVICES = (
     ("Auto (CUDA, then CPU)", "auto"),
     ("CPU", "cpu"),
@@ -92,6 +103,7 @@ def _percent(value) -> str:
 
 class TrainPage(QWidget):
     modelReady = Signal(str)
+    installAiRequested = Signal()
 
     def __init__(self, paths: Paths, manifest: Manifest, runner, train_fn=train_classifier, parent=None):
         super().__init__(parent)
@@ -129,8 +141,8 @@ class TrainPage(QWidget):
         content = QWidget()
         content.setObjectName("transparent")
         column = QVBoxLayout(content)
-        column.setContentsMargins(24, 14, 24, 14)
-        column.setSpacing(12)
+        column.setContentsMargins(24, 16, 24, 20)
+        column.setSpacing(14)
         scroll.setWidget(content)
 
         top = QHBoxLayout()
@@ -157,6 +169,7 @@ class TrainPage(QWidget):
         self.class_table = ClassTable(0, 3)
         self.class_table.setHorizontalHeaderLabels(["Class", "Train", "Val"])
         self.class_table.verticalHeader().setVisible(False)
+        self.class_table.verticalHeader().setDefaultSectionSize(28)
         self.class_table.setShowGrid(False)
         self.class_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.class_table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -246,7 +259,7 @@ class TrainPage(QWidget):
         card.body.setSpacing(9)
         card.body.addWidget(_eyebrow("TRAINING"))
 
-        title = QLabel("Fine-tune YOLO11-cls")
+        title = QLabel("Fine-tune YOLO classifier")
         title.setFont(_font(15, QFont.DemiBold))
         title.setStyleSheet(f"color: {PALETTE['text']};")
         card.body.addWidget(title)
@@ -308,12 +321,14 @@ class TrainPage(QWidget):
 
         self.banner = Banner("", "warning")
         self.banner.setVisible(False)
+        self.banner.actionClicked.connect(self.installAiRequested.emit)
         card.body.addWidget(self.banner)
 
         action = QHBoxLayout()
         action.setSpacing(8)
         self.start_button = QPushButton("Start training")
         self.start_button.setObjectName("primary")
+        self.start_button.setIcon(svg_icon("spark", PALETTE["accent_ink"]))
         self.start_button.setMinimumHeight(40)
         self.start_button.clicked.connect(self._start)
         action.addWidget(self.start_button, 1)
@@ -331,12 +346,6 @@ class TrainPage(QWidget):
         self.progress.setTextVisible(False)
         self.progress.setVisible(False)
         card.body.addWidget(self.progress)
-
-        note = QLabel("Each run gets a new folder. Earlier checkpoints are never overwritten.")
-        note.setWordWrap(True)
-        note.setFont(_font(10))
-        note.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(note)
         return card
 
     def _metrics_card(self) -> GlassCard:
@@ -427,7 +436,7 @@ class TrainPage(QWidget):
 
         self._available, message = training_available()
         if not self._available:
-            self.banner.set_message(message, "warning")
+            self.banner.set_message(message, "warning", action="Install AI Pack")
             self.banner.show()
         else:
             self.banner.hide()
@@ -435,7 +444,8 @@ class TrainPage(QWidget):
         classes = self.class_table.rowCount()
         self.build_button.setEnabled(self._has_crops and not self._running)
         self.build_button.setText("Rebuild dataset" if classes else "Build dataset")
-        self._load_training()
+        if not self._running:
+            self._load_training()
         self._update_start()
 
     def _species_map(self) -> dict[str, tuple[str, str]]:
@@ -551,7 +561,7 @@ class TrainPage(QWidget):
             last = self._history[-1]
             self.epoch_label.setText(
                 f"Epoch {last.get('epoch', len(self._history))} of "
-                f"{training.get('epochs', len(self._history))} · "
+                f"{training.get('epochs') or len(self._history)} · "
                 f"loss {float(last.get('loss') or 0.0):.2f}"
             )
         elif not self._running:

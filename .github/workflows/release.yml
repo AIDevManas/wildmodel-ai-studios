@@ -1,0 +1,68 @@
+name: Build Desktop Installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install system deps
+        run: sudo apt-get update && sudo apt-get install -y libxcb-cursor0 desktop-file-utils
+      - name: Bootstrap & test
+        run: |
+          python bootstrap.py --check
+          .venv/bin/pip install pytest
+          QT_QPA_PLATFORM=offscreen .venv/bin/pytest -q
+      - name: Build AppImage
+        run: bash packaging/build_linux_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WildModel-AI-Studios-Linux-AppImage
+          path: dist/WildModel-AI-Studios-x86_64.AppImage
+
+  windows-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bootstrap & test
+        run: |
+          python bootstrap.py --check
+          .venv\Scripts\pip.exe install pytest
+          $env:QT_QPA_PLATFORM="offscreen"
+          .venv\Scripts\pytest.exe -q
+      - name: Build Windows EXE
+        run: pwsh packaging/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WildModel-AI-Studios-Windows-EXE
+          path: dist/WildModel-AI-Studios.exe
+
+  macos-dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bootstrap & test
+        run: |
+          python3 bootstrap.py --check
+          .venv/bin/pip install pytest
+          QT_QPA_PLATFORM=offscreen .venv/bin/pytest -q
+      - name: Build macOS DMG
+        run: bash packaging/build_macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WildModel-AI-Studios-macOS-DMG
+          path: dist/WildModel-AI-Studios-macOS.dmg

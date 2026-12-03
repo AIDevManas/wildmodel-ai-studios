@@ -1,4 +1,4 @@
-# DESIGN — MANASAIDEV Wildlife Studio
+# DESIGN — MANAS AUTOMATIONS WildModel AI Studios
 
 ## Direction
 

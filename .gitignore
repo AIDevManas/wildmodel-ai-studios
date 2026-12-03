@@ -4,5 +4,10 @@ __pycache__/
 .pytest_cache/
 .superpowers/
 wildlife_project/
+build/
+dist/
+*.AppImage
+*.dmg
+*.exe
 *.part
 .DS_Store

@@ -172,6 +172,7 @@ class INatClient:
         licensed_only: bool = True,
     ) -> Iterator[PhotoRecord]:
         params = _regional_params(region)
+        params.pop("taxon_id", None)
         response = get_observations(
             taxon_id=species.taxon_id,
             quality_grade="research",
@@ -219,7 +220,7 @@ class DownloadSummary:
     per_species: dict[str, int] = field(default_factory=dict)
 
 
-USER_AGENT = "MANASAIDEV-Wildlife-Studio/1.0 (regional classifier; local research tool)"
+USER_AGENT = "MANAS-AUTOMATIONS-WildModel-AI-Studios/1.0 (regional classifier; local research tool)"
 
 
 def _download_bytes(url: str, timeout: int = 30) -> bytes:
@@ -340,9 +341,15 @@ def download_photos(
                     suffix = ".jpg"
                 stem = photo.photo_id or photo.observation_id
                 destination = destination_dir / f"{stem}{suffix}"
-                if destination.exists() or photo.photo_id in known_photo_ids:
+                if destination.exists() or (
+                    photo.photo_id and photo.photo_id in known_photo_ids
+                ):
                     summary.skipped += 1
                     completed += 1
+                    context.progress(
+                        min(100, round(100 * completed / max(1, total_planned))),
+                        f"{summary.downloaded} photos downloaded ({summary.skipped} skipped)",
+                    )
                     continue
 
                 payload = _fetch_with_retries(photo.url, fetcher, context)
@@ -694,8 +701,8 @@ def parse_results_csv(path: Path) -> list[dict]:
             rows.append(
                 {
                     "epoch": epoch,
-                    "top1": _as_float(row.get("metrics/accuracy_top1")),
-                    "top5": _as_float(row.get("metrics/accuracy_top5")),
+                    "top1": _as_float(row.get("metrics/accuracy_top1") or row.get("top1")),
+                    "top5": _as_float(row.get("metrics/accuracy_top5") or row.get("top5")),
                     "loss": _as_float(
                         row.get("train/loss")
                         or row.get("val/loss")
@@ -739,30 +746,54 @@ def train_classifier(
     cancelled = False
     total_epochs = max(1, int(config.epochs))
 
-    def on_epoch_end(trainer) -> None:
-        if context.cancelled():
-            raise TrainingCancelled("Training cancelled.")
+    def _record_epoch(trainer) -> dict:
         metrics = getattr(trainer, "metrics", {}) or {}
         epoch_number = int(getattr(trainer, "epoch", 0)) + 1
+        loss_val = _as_float(metrics.get("train/loss", metrics.get("loss")))
+        if loss_val is None:
+            tloss = getattr(trainer, "tloss", None)
+            if tloss is not None:
+                try:
+                    loss_val = float(tloss.item() if hasattr(tloss, "item") else tloss)
+                except (TypeError, ValueError):
+                    loss_val = None
         row = {
             "epoch": epoch_number,
             "top1": _as_float(metrics.get("metrics/accuracy_top1")) or 0.0,
             "top5": _as_float(metrics.get("metrics/accuracy_top5")) or 0.0,
-            "loss": _as_float(
-                metrics.get("train/loss", metrics.get("loss"))
-            ) or 0.0,
+            "loss": loss_val if loss_val is not None else 0.0,
         }
-        history.append(row)
+        if history and history[-1].get("epoch") == epoch_number:
+            history[-1] = row
+        else:
+            history.append(row)
+        return row
+
+    def on_epoch_end(trainer) -> None:
+        if context.cancelled():
+            raise TrainingCancelled("Training cancelled.")
+        row = _record_epoch(trainer)
         context.emit("epoch", row)
         context.progress(
-            min(100, round(100 * epoch_number / total_epochs)),
-            f"Epoch {epoch_number} of {total_epochs}: top-1 {row['top1']:.2f}",
+            min(100, round(100 * row["epoch"] / total_epochs)),
+            f"Epoch {row['epoch']} of {total_epochs}: top-1 {row['top1']:.2f}",
+        )
+
+    def on_fit_epoch_end(trainer) -> None:
+        if context.cancelled():
+            raise TrainingCancelled("Training cancelled.")
+        row = _record_epoch(trainer)
+        context.emit("epoch", row)
+        context.progress(
+            min(100, round(100 * row["epoch"] / total_epochs)),
+            f"Epoch {row['epoch']} of {total_epochs}: top-1 {row['top1']:.2f}",
         )
 
     model = yolo_class(config.base_model)
     supports_append = hasattr(model, "add_callback")
     if supports_append:
         model.add_callback("on_train_epoch_end", on_epoch_end)
+        model.add_callback("on_fit_epoch_end", on_fit_epoch_end)
 
     kwargs = {
         "data": str(paths.dataset_dir),

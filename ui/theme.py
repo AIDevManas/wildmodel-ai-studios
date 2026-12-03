@@ -5,10 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from string import Template
 
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QGraphicsDropShadowEffect
 
-ASSET_DIR = Path(__file__).resolve().parent.parent / "assets"
+from project import resource_dir
+
+ASSET_DIR = resource_dir() / "assets"
 FONT_PATH = ASSET_DIR / "fonts" / "Inter-Variable.ttf"
 
 PALETTE = {
@@ -60,6 +64,25 @@ def shadow(widget, blur: int = 40, y: int = 12, alpha: int = 90):
     effect.setColor(QColor(0, 0, 0, alpha))
     widget.setGraphicsEffect(effect)
     return effect
+
+
+def svg_icon(name: str, color: str | None = None, size: int = 15) -> QIcon:
+    """Render a bundled line SVG icon tinted to the requested colour."""
+    path = ASSET_DIR / "icons" / f"{name}.svg"
+    if not path.exists():
+        return QIcon()
+    renderer = QSvgRenderer(str(path))
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, size * 2, size * 2))
+    if color:
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(pixmap.rect(), QColor(color))
+    painter.end()
+    pixmap.setDevicePixelRatio(2.0)
+    return QIcon(pixmap)
 
 
 def build_stylesheet() -> str:
@@ -288,6 +311,12 @@ QPushButton#ghost {
 QPushButton#ghost:hover {
     background-color: rgba(255, 255, 255, 5%);
     color: $text;
+}
+
+QPushButton#ghost:checked {
+    background-color: rgba(70, 227, 160, 14%);
+    border: 1px solid rgba(70, 227, 160, 42%);
+    color: $accent;
 }
 
 QPushButton#danger {

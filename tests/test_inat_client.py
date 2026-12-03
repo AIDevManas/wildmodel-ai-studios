@@ -87,9 +87,10 @@ OBS = {
 
 def test_search_places_maps_geojson_bbox(monkeypatch):
     monkeypatch.setattr(pipeline, "get_places_autocomplete", lambda **kw: {"results": [PLACE]})
-    place = INatClient().search_places("Serengeti")[0]
-    assert place.id == 46551
-    assert place.bbox == (-2.500797987, 34.2161827087, -1.4196383953, 35.3037720157)
+    places = INatClient().search_places("Serengeti")
+    assert len(places) == 1
+    assert places[0].id == 46551
+    assert places[0].bbox == (-2.500797987, 34.2161827087, -1.4196383953, 35.3037720157)
 
 
 def test_preview_filters_caps_and_falls_back_to_scientific_name(monkeypatch):
@@ -104,10 +105,23 @@ def test_preview_filters_caps_and_falls_back_to_scientific_name(monkeypatch):
 
 
 def test_iter_species_photos_keeps_one_photo_per_observation(monkeypatch):
-    monkeypatch.setattr(pipeline, "get_observations", lambda **kw: OBS)
-    region = RegionSpec(name="Serengeti", place_id=46551, bbox=(-2.5, 34.2, -1.4, 35.3))
+    captured = {}
+
+    def fake_obs(**kwargs):
+        captured.update(kwargs)
+        return OBS
+
+    monkeypatch.setattr(pipeline, "get_observations", fake_obs)
+    region = RegionSpec(
+        name="Serengeti",
+        place_id=46551,
+        bbox=(-2.5, 34.2, -1.4, 35.3),
+        taxon_id=41944,
+        taxon_name="Felidae",
+    )
     species = SpeciesPreview(41964, "Panthera leo", "Lion", 1384, None)
     photos = list(INatClient().iter_species_photos(region, species, cap=5, licensed_only=True))
+    assert captured["taxon_id"] == 41964
     assert len(photos) == 1
     assert photos[0].photo_id == 10
     assert photos[0].url.endswith("/large.jpg")

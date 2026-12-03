@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QButtonGroup,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -27,7 +28,8 @@ from PySide6.QtWidgets import (
 from pipeline import Place, SpeciesPreview, TaxonChoice, download_photos
 from project import Manifest, Paths, RegionSpec
 from ui.controls import SliderRow, ToggleSwitch
-from ui.theme import PALETTE
+from ui.map_widget import InteractiveMapWidget
+from ui.theme import PALETTE, svg_icon
 from ui.widgets import Banner, EmptyState, GlassCard, _font
 
 
@@ -41,19 +43,31 @@ def _eyebrow(text: str) -> QLabel:
 class FetchPage(QWidget):
     resetRequested = Signal()
 
-    def __init__(self, paths: Paths, manifest: Manifest, client, runner, parent=None):
+    def __init__(
+        self,
+        paths: Paths,
+        manifest: Manifest,
+        client,
+        runner,
+        parent=None,
+        *,
+        fetch_tiles: bool = True,
+    ):
         super().__init__(parent)
         self.setObjectName("page")
         self.paths = paths
         self.manifest = manifest
         self.client = client
         self.runner = runner
+        self._fetch_tiles = fetch_tiles
 
         self._selected_place: Place | None = None
+        self._custom_region_name: str = ""
         self._taxon: TaxonChoice | None = None
         self._preview: list[SpeciesPreview] = []
         self._locked = False
         self._running = False
+        self._pending_preview = False
         self._download_total = 0
 
         self._build()
@@ -65,7 +79,7 @@ class FetchPage(QWidget):
     # ------------------------------------------------------------------ ui
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 18, 24, 22)
+        outer.setContentsMargins(24, 16, 24, 20)
         outer.setSpacing(10)
 
         self.lock_bar = QWidget()
@@ -83,46 +97,53 @@ class FetchPage(QWidget):
         self.lock_bar.hide()
         outer.addWidget(self.lock_bar)
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll = scroll
-        outer.addWidget(scroll, 1)
-
-        content = QWidget()
-        content.setObjectName("transparent")
-        body = QHBoxLayout(content)
+        body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(16)
-        scroll.setWidget(content)
+        outer.addLayout(body, 1)
+
+        left_scroll = QScrollArea()
+        left_scroll.setWidgetResizable(True)
+        left_scroll.setFrameShape(QFrame.NoFrame)
+        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        left_scroll.setFixedWidth(352)
+        self.scroll = left_scroll
 
         left = QWidget()
-        left.setFixedWidth(380)
+        left.setObjectName("transparent")
         left_layout = QVBoxLayout(left)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(14)
+        left_layout.setContentsMargins(0, 0, 6, 0)
+        left_layout.setSpacing(10)
         left_layout.addWidget(self._region_card())
         left_layout.addWidget(self._sample_card())
         left_layout.addStretch(1)
-        body.addWidget(left)
+        left_scroll.setWidget(left)
+        body.addWidget(left_scroll)
 
-        body.addWidget(self._preview_card(), 1)
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(10)
+        self.map_card = self._map_card()
+        self.preview_card = self._preview_card()
+        right.addWidget(self.map_card, 3)
+        right.addWidget(self.preview_card, 2)
+        body.addLayout(right, 1)
 
     def _region_card(self) -> GlassCard:
-        card = GlassCard(padding=18)
-        card.body.setSpacing(10)
+        card = GlassCard(padding=14)
+        card.body.setSpacing(6)
         card.body.addWidget(_eyebrow("REGION"))
 
         search = QHBoxLayout()
         search.setSpacing(8)
         self.place_input = QLineEdit()
-        self.place_input.setPlaceholderText("Search a place, e.g. Serengeti")
+        self.place_input.setPlaceholderText("Search an iNaturalist place, e.g. Serengeti")
         self.place_input.setAccessibleName("iNaturalist place search")
         self.place_input.returnPressed.connect(self._search_places)
         self.search_button = QPushButton("Search")
-        self.search_button.setFixedHeight(36)
-        self.search_button.setMinimumWidth(78)
+        self.search_button.setIcon(svg_icon("search", PALETTE["text"], 14))
+        self.search_button.setFixedHeight(34)
+        self.search_button.setMinimumWidth(84)
         self.search_button.clicked.connect(self._search_places)
         search.addWidget(self.place_input, 1)
         search.addWidget(self.search_button)
@@ -130,7 +151,8 @@ class FetchPage(QWidget):
 
         self.place_list = QListWidget()
         self.place_list.setMinimumHeight(0)
-        self.place_list.setMaximumHeight(148)
+        self.place_list.setMaximumHeight(118)
+        self.place_list.setStyleSheet("QListWidget::item { padding: 6px 10px; }")
         self.place_list.setVisible(False)
         self.place_list.currentRowChanged.connect(self._place_chosen)
         card.body.addWidget(self.place_list)
@@ -225,21 +247,23 @@ class FetchPage(QWidget):
         card.body.addWidget(self.taxon_chip)
         return card
 
-    @staticmethod
-    def _bbox_field(name: str, placeholder: str) -> QLineEdit:
+    def _bbox_field(self, name: str, placeholder: str) -> QLineEdit:
         field = QLineEdit()
         field.setPlaceholderText(placeholder)
         field.setAccessibleName(name)
+        field.editingFinished.connect(self._sync_map_from_manual_fields)
         return field
 
     def _sample_card(self) -> GlassCard:
-        card = GlassCard(padding=18)
-        card.body.setSpacing(8)
+        card = GlassCard(padding=14)
+        card.body.setSpacing(4)
         card.body.addWidget(_eyebrow("SAMPLE"))
 
         self.cap_slider = SliderRow("Photos per species", 10, 100, 60)
         self.max_species_slider = SliderRow("Species to preview", 5, 100, 40)
         self.min_obs_slider = SliderRow("Minimum observations", 1, 100, 8)
+        self.max_species_slider.slider.sliderReleased.connect(self._auto_preview_if_ready)
+        self.min_obs_slider.slider.sliderReleased.connect(self._auto_preview_if_ready)
         card.body.addWidget(self.cap_slider)
         card.body.addWidget(self.max_species_slider)
         card.body.addWidget(self.min_obs_slider)
@@ -251,7 +275,7 @@ class FetchPage(QWidget):
         title = QLabel("Licensed photos only")
         title.setFont(_font(12))
         title.setStyleSheet(f"color: {PALETTE['text']};")
-        hint = QLabel("Creative Commons, no ND")
+        hint = QLabel("Creative Commons, one photo per observation")
         hint.setFont(_font(10))
         hint.setStyleSheet(f"color: {PALETTE['muted']};")
         text.addWidget(title)
@@ -259,43 +283,99 @@ class FetchPage(QWidget):
         self.licensed_toggle = ToggleSwitch()
         self.licensed_toggle.setChecked(True)
         self.licensed_toggle.setAccessibleName("Licensed photos only")
+        self.licensed_toggle.setToolTip(
+            "One photo per observation keeps related shots on the same side of the split."
+        )
         licence.addLayout(text)
         licence.addStretch(1)
         licence.addWidget(self.licensed_toggle)
         card.body.addLayout(licence)
+        return card
 
-        note = QLabel(
-            "One photo per observation keeps related shots on the same side "
-            "of the split."
-        )
-        note.setWordWrap(True)
-        note.setFont(_font(10))
-        note.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(note)
+    def _map_card(self) -> GlassCard:
+        card = GlassCard(padding=12)
+        card.body.setSpacing(6)
+
+        head = QHBoxLayout()
+        head.setSpacing(4)
+        head.addWidget(_eyebrow("MAP"))
+        head.addStretch(1)
+
+        self._style_buttons: dict[str, QPushButton] = {}
+        self._style_group = QButtonGroup(self)
+        self._style_group.setExclusive(True)
+        for key, label in (("osm", "OSM"), ("topo", "Topo"), ("satellite", "Satellite")):
+            btn = QPushButton(label)
+            btn.setProperty("segment", True)
+            btn.setCheckable(True)
+            btn.setChecked(key == "osm")
+            btn.setStyleSheet("min-height: 24px; max-height: 24px; padding: 0 6px;")
+            btn.clicked.connect(lambda _checked, k=key: self.map_widget.set_provider(k))
+            self._style_group.addButton(btn)
+            self._style_buttons[key] = btn
+            head.addWidget(btn)
+
+        self.draw_box_button = QPushButton("Box")
+        self.draw_box_button.setObjectName("ghost")
+        self.draw_box_button.setCheckable(True)
+        self.draw_box_button.setStyleSheet("min-height: 24px; max-height: 24px; padding: 0 7px;")
+        self.draw_box_button.setToolTip("Draw bounding box on map (or hold Shift + drag)")
+        self.draw_box_button.toggled.connect(self._toggle_draw_box)
+        head.addWidget(self.draw_box_button)
+
+        self.zoom_out_button = QPushButton("−")
+        self.zoom_out_button.setObjectName("ghost")
+        self.zoom_out_button.setStyleSheet("min-height: 24px; max-height: 24px; min-width: 22px; padding: 0 3px;")
+        self.zoom_out_button.setToolTip("Zoom out")
+        self.zoom_out_button.clicked.connect(lambda: self.map_widget.zoom_out())
+        head.addWidget(self.zoom_out_button)
+
+        self.zoom_in_button = QPushButton("+")
+        self.zoom_in_button.setObjectName("ghost")
+        self.zoom_in_button.setStyleSheet("min-height: 24px; max-height: 24px; min-width: 22px; padding: 0 3px;")
+        self.zoom_in_button.setToolTip("Zoom in")
+        self.zoom_in_button.clicked.connect(lambda: self.map_widget.zoom_in())
+        head.addWidget(self.zoom_in_button)
+
+        self.fit_map_button = QPushButton("Fit")
+        self.fit_map_button.setObjectName("ghost")
+        self.fit_map_button.setStyleSheet("min-height: 24px; max-height: 24px; padding: 0 6px;")
+        self.fit_map_button.setToolTip("Fit map to selected region")
+        self.fit_map_button.clicked.connect(lambda: self.map_widget.fit_bbox())
+        head.addWidget(self.fit_map_button)
+
+        self.expand_map_button = QPushButton("Expand")
+        self.expand_map_button.setObjectName("ghost")
+        self.expand_map_button.setCheckable(True)
+        self.expand_map_button.setStyleSheet("min-height: 24px; max-height: 24px; padding: 0 7px;")
+        self.expand_map_button.setToolTip("Expand the map to fill the workspace")
+        self.expand_map_button.toggled.connect(self._toggle_expand_map)
+        head.addWidget(self.expand_map_button)
+        card.body.addLayout(head)
+
+        self.map_widget = InteractiveMapWidget(fetch_tiles=self._fetch_tiles)
+        self.map_widget.bboxSelected.connect(self._on_map_bbox_selected)
+        card.body.addWidget(self.map_widget, 1)
         return card
 
     def _preview_card(self) -> GlassCard:
-        card = GlassCard(padding=18)
-        card.body.setSpacing(10)
+        card = GlassCard(padding=14)
+        card.body.setSpacing(6)
 
         head = QHBoxLayout()
         head.setSpacing(8)
         head.addWidget(_eyebrow("SPECIES IN THIS REGION"))
         head.addStretch(1)
-        self._preview_button = QPushButton("Preview species")
-        self._preview_button.setFixedHeight(32)
-        self._preview_button.clicked.connect(self._preview_species)
-        head.addWidget(self._preview_button, 0, Qt.AlignVCenter)
-        note = QLabel("Research grade")
-        note.setObjectName("caption")
-        head.addWidget(note)
+        self.preview_status = QLabel("Research grade")
+        self.preview_status.setObjectName("caption")
+        head.addWidget(self.preview_status)
         card.body.addLayout(head)
 
         self.error_banner = Banner("", "warning")
         card.body.addWidget(self.error_banner)
 
         self.preview_stack = QStackedWidget()
-        self.preview_stack.setMinimumHeight(300)
+        self.preview_stack.setMinimumHeight(96)
 
         self.empty_state = EmptyState(
             "Search a place to see its species",
@@ -353,6 +433,7 @@ class FetchPage(QWidget):
 
         self.download_button = QPushButton("Download photos")
         self.download_button.setObjectName("primary")
+        self.download_button.setIcon(svg_icon("download", PALETTE["accent_ink"]))
         self.download_button.setMinimumWidth(168)
         self.download_button.setEnabled(False)
         self.download_button.clicked.connect(self._download)
@@ -383,7 +464,9 @@ class FetchPage(QWidget):
             self.place_list.addItem(item)
         self.place_list.setVisible(bool(places))
         if places:
-            self.place_list.setFixedHeight(min(148, 8 + 36 * len(places)))
+            row_height = max(36, self.place_list.sizeHintForRow(0))
+            self.place_list.setMaximumHeight(118)
+            self.place_list.setFixedHeight(min(118, 6 + row_height * len(places)))
         if not places:
             self._selected_place = None
             self._show_error("No places matched that search. Try a broader name.")
@@ -400,15 +483,66 @@ class FetchPage(QWidget):
         if not isinstance(place, Place):
             return
         self._selected_place = place
+        self._custom_region_name = ""
         if place.bbox is not None:
             south, west, north, east = place.bbox
             self.sw_lat.setText(f"{south:.4f}")
             self.sw_lng.setText(f"{west:.4f}")
             self.ne_lat.setText(f"{north:.4f}")
             self.ne_lng.setText(f"{east:.4f}")
+            self.map_widget.set_bbox(place.bbox, label=place.name, fit=True)
         if self.manual_toggle.isChecked():
             self.manual_toggle.setChecked(False)
         self._hide_error()
+        if not self._locked and not self._running:
+            self._preview_species()
+
+    # ----------------------------------------------------------- map & bbox
+    def _toggle_draw_box(self, checked: bool) -> None:
+        self.map_widget.set_draw_mode(checked)
+
+    def _toggle_expand_map(self, expanded: bool) -> None:
+        self.preview_card.setVisible(not expanded)
+        self.expand_map_button.setText("Split" if expanded else "Expand")
+        self.map_widget.fit_bbox()
+
+    def _on_map_bbox_selected(
+        self, south: float, west: float, north: float, east: float
+    ) -> None:
+        self._selected_place = None
+        self._custom_region_name = "Map selection"
+        self.sw_lat.setText(f"{south:.4f}")
+        self.sw_lng.setText(f"{west:.4f}")
+        self.ne_lat.setText(f"{north:.4f}")
+        self.ne_lng.setText(f"{east:.4f}")
+        if not self.manual_toggle.isChecked():
+            self.manual_toggle.setChecked(True)
+        if self.draw_box_button.isChecked():
+            self.draw_box_button.setChecked(False)
+        self._hide_error()
+        if not self._locked and not self._running:
+            self._preview_species()
+
+    def _sync_map_from_manual_fields(self) -> None:
+        try:
+            bbox = (
+                self._number(self.sw_lat, "south latitude"),
+                self._number(self.sw_lng, "west longitude"),
+                self._number(self.ne_lat, "north latitude"),
+                self._number(self.ne_lng, "east longitude"),
+            )
+        except ValueError:
+            return
+        name = (
+            self._selected_place.name
+            if self._selected_place is not None
+            else (self._custom_region_name or "Manual coordinates")
+        )
+        south, west, north, east = bbox
+        if south <= north and west <= east:
+            self.map_widget.set_bbox(bbox, label=name, fit=True)
+        if self.manual_toggle.isChecked() and not self._locked and not self._running:
+            self._preview_species()
 
     def _manual_toggled(self, checked: bool) -> None:
         self.manual_panel.setVisible(bool(checked))
@@ -429,7 +563,11 @@ class FetchPage(QWidget):
             west = self._number(self.sw_lng, "west longitude")
             north = self._number(self.ne_lat, "north latitude")
             east = self._number(self.ne_lng, "east longitude")
-            name = self._selected_place.name if self._selected_place else "Custom region"
+            name = (
+                self._selected_place.name
+                if self._selected_place
+                else (self._custom_region_name or "Custom region")
+            )
             return RegionSpec(
                 name=name,
                 bbox=(south, west, north, east),
@@ -477,6 +615,10 @@ class FetchPage(QWidget):
             item.setData(Qt.UserRole, taxon)
             self.taxon_list.addItem(item)
         self.taxon_list.setVisible(bool(taxa))
+        if taxa:
+            row_height = max(46, self.taxon_list.sizeHintForRow(0))
+            self.taxon_list.setMaximumHeight(144)
+            self.taxon_list.setFixedHeight(min(144, 6 + row_height * len(taxa)))
         if not taxa:
             self.taxon_hint.setText("No taxon matched that name.")
             self.taxon_hint.show()
@@ -494,10 +636,22 @@ class FetchPage(QWidget):
         self.taxon_chip.show()
         self.taxon_list.hide()
         self.taxon_input.clear()
+        self._auto_preview_if_ready()
 
     def _clear_taxon(self) -> None:
         self._taxon = None
         self.taxon_chip.hide()
+        self._auto_preview_if_ready()
+
+    def _auto_preview_if_ready(self) -> None:
+        if self._locked or self._running:
+            return
+        try:
+            region = self.selected_region()
+        except ValueError:
+            return
+        if region is not None:
+            self._preview_species()
 
     # ------------------------------------------------------------ preview
     def _preview_species(self) -> None:
@@ -510,7 +664,8 @@ class FetchPage(QWidget):
             self._show_error("Search for a place, or switch on manual coordinates.")
             return
         self._hide_error()
-        self.preview_button.setEnabled(False)
+        self._pending_preview = False
+        self.preview_status.setText("Loading species…")
         minimum = self.min_obs_slider.value()
         maximum = self.max_species_slider.value()
         started = self.runner.start(
@@ -520,10 +675,12 @@ class FetchPage(QWidget):
             ),
         )
         if not started:
-            self.preview_button.setEnabled(True)
+            self._pending_preview = True
 
     def _handle_preview(self, species) -> None:
-        self.preview_button.setEnabled(True)
+        self.preview_status.setText("Research grade")
+        if self.expand_map_button.isChecked():
+            self.expand_map_button.setChecked(False)
         self._preview = list(species)
         self._populate_table()
         if self._preview:
@@ -693,6 +850,9 @@ class FetchPage(QWidget):
             self._handle_preview(result or [])
         elif key == "fetch:download":
             self._handle_download(result)
+        if self._pending_preview and not self._running and not self._locked:
+            self._pending_preview = False
+            self._preview_species()
 
     def _on_failed(self, key: str, message: str, detail: str) -> None:
         if not key.startswith("fetch:"):
@@ -700,10 +860,13 @@ class FetchPage(QWidget):
         if key == "fetch:places":
             self.search_button.setEnabled(True)
         elif key == "fetch:preview":
-            self.preview_button.setEnabled(True)
+            self.preview_status.setText("Research grade")
         elif key == "fetch:download":
             self._reset_download_ui()
         self._show_error(message)
+        if key != "fetch:preview" and self._pending_preview and not self._running and not self._locked:
+            self._pending_preview = False
+            self._preview_species()
 
     # ------------------------------------------------------------- status
     def _show_error(self, message: str) -> None:
@@ -740,6 +903,7 @@ class FetchPage(QWidget):
                 self.sw_lng,
                 self.ne_lat,
                 self.ne_lng,
+                self.draw_box_button,
                 self.taxon_input,
                 self.taxon_button,
                 self.cap_slider,
@@ -748,12 +912,24 @@ class FetchPage(QWidget):
                 self.licensed_toggle,
             ):
                 widget.setEnabled(False)
-            self.preview_button.setEnabled(False)
+            self.draw_box_button.setChecked(False)
+            bbox = region.get("bbox")
+            if isinstance(bbox, (list, tuple)) and len(bbox) == 4 and self.map_widget.bbox() is None:
+                self.map_widget.set_bbox(
+                    (float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])),
+                    label=name,
+                    fit=True,
+                )
             self.download_button.setEnabled(False)
             self.species_table.setEnabled(False)
             self._update_selection()
         else:
             self.lock_bar.hide()
+            if not self._preview:
+                self.empty_state.set_text(
+                    "Search a place to see its species",
+                    "Species load automatically when you pick a region or draw a box on the map.",
+                )
             for widget in (
                 self.place_input,
                 self.search_button,
@@ -763,6 +939,7 @@ class FetchPage(QWidget):
                 self.sw_lng,
                 self.ne_lat,
                 self.ne_lng,
+                self.draw_box_button,
                 self.taxon_input,
                 self.taxon_button,
                 self.cap_slider,
@@ -771,12 +948,6 @@ class FetchPage(QWidget):
                 self.licensed_toggle,
             ):
                 widget.setEnabled(True)
-            self.preview_button.setEnabled(True)
             self.species_table.setEnabled(True)
             if not self._running:
                 self._update_selection()
-
-    # preview_button is created inside the preview card after the region card.
-    @property
-    def preview_button(self) -> QPushButton:
-        return self._preview_button

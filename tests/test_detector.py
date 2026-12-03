@@ -40,3 +40,18 @@ def test_auto_falls_back_to_whole_when_ml_is_missing(monkeypatch):
     available, reason = detector_status("auto")
     assert available is False
     assert "requirements-train" in reason
+
+
+def test_create_detector_passes_selected_yolo_model(monkeypatch):
+    seen = {}
+
+    class DummyYolo:
+        def __init__(self, device=None, confidence=0.25, model_name="yolo11n.pt"):
+            seen["device"] = device
+            seen["confidence"] = confidence
+            seen["model_name"] = model_name
+
+    monkeypatch.setattr(detector, "YoloAnimalDetector", DummyYolo)
+    detector.create_detector("yolo", confidence=0.4, yolo_model="yolov8s.pt")
+    assert seen["model_name"] == "yolov8s.pt"
+    assert seen["confidence"] == 0.4

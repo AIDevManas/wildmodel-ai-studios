@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -263,14 +264,18 @@ class StepButton(QAbstractButton):
         path.addRoundedRect(rect, 12, 12)
 
         if self.is_active:
-            painter.fillPath(path, QColor(70, 227, 160, 20))
-            painter.setPen(QPen(QColor(70, 227, 160, 46), 1))
+            painter.fillPath(path, QColor(70, 227, 160, 14))
+            painter.setPen(QPen(QColor(70, 227, 160, 34), 1))
             painter.drawPath(path)
             bar = QPainterPath()
             bar.addRoundedRect(QRectF(0, 21, 3, 24), 1.5, 1.5)
             painter.fillPath(bar, QColor(PALETTE["accent"]))
         elif self._hover:
             painter.fillPath(path, QColor(255, 255, 255, 9))
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(70, 227, 160, 130), 2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPath(path)
 
         center = QPointF(30, self.height() / 2)
         painter.setPen(Qt.NoPen)
@@ -420,10 +425,10 @@ class StepRail(QWidget):
         header.addWidget(PawMark(34))
         brand = QVBoxLayout()
         brand.setSpacing(0)
-        name = QLabel("MANASAIDEV")
-        name.setFont(_font(12, QFont.Bold, 1.5))
+        name = QLabel("MANAS AUTOMATIONS")
+        name.setFont(_font(11, QFont.Bold, 1.1))
         name.setStyleSheet(f"color: {PALETTE['text']};")
-        tagline = QLabel("Wildlife studio")
+        tagline = QLabel("WildModel AI Studios")
         tagline.setFont(_font(11))
         tagline.setStyleSheet(f"color: {PALETTE['muted']};")
         brand.addWidget(name)
@@ -553,6 +558,8 @@ class StatusPill(QWidget):
 
 
 class Banner(QWidget):
+    actionClicked = Signal()
+
     TONES = {
         "info": PALETTE["muted"],
         "warning": PALETTE["amber"],
@@ -569,12 +576,19 @@ class Banner(QWidget):
         self.setVisible(False)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(34, 10, 14, 10)
+        layout.setContentsMargins(34, 9, 12, 9)
+        layout.setSpacing(10)
         self.label = QLabel(text)
         self.label.setWordWrap(True)
         self.label.setFont(_font(12))
         self.label.setStyleSheet(f"color: {PALETTE['text']};")
-        layout.addWidget(self.label)
+        layout.addWidget(self.label, 1)
+        self.action_button = QPushButton("")
+        self.action_button.setObjectName("link")
+        self.action_button.setCursor(Qt.PointingHandCursor)
+        self.action_button.setVisible(False)
+        self.action_button.clicked.connect(self.actionClicked.emit)
+        layout.addWidget(self.action_button, 0, Qt.AlignVCenter)
 
     def text(self) -> str:
         return self.label.text()
@@ -587,9 +601,17 @@ class Banner(QWidget):
         self._tone = tone
         self.update()
 
-    def set_message(self, text: str, tone: str = "warning") -> None:
+    def set_action(self, text: str | None = None) -> None:
+        if text:
+            self.action_button.setText(text)
+            self.action_button.setVisible(True)
+        else:
+            self.action_button.setVisible(False)
+
+    def set_message(self, text: str, tone: str = "warning", action: str | None = None) -> None:
         self.set_text(text)
         self.set_tone(tone)
+        self.set_action(action)
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)

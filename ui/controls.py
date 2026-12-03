@@ -74,6 +74,10 @@ class ToggleSwitch(QAbstractButton):
         if not checked:
             painter.setPen(QPen(QColor(255, 255, 255, 32), 1))
             painter.drawPath(path)
+        if self.hasFocus():
+            painter.setPen(QPen(QColor(70, 227, 160, 140), 1.8))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawRoundedRect(track.adjusted(-1, -1, 1, 1), track.height() / 2 + 1, track.height() / 2 + 1)
 
         knob_size = 16
         x = self.width() - knob_size - 4 if checked else 4
@@ -290,17 +294,21 @@ class Sparkline(QWidget):
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(self.rect()).adjusted(4, 6, -4, -8)
+        rect = QRectF(self.rect()).adjusted(4, 8, -32, -8)
         baseline = rect.bottom()
         painter.setPen(QPen(QColor(255, 255, 255, 16), 1))
         painter.drawLine(int(rect.left()), int(baseline), int(rect.right()), int(baseline))
+        painter.setPen(QPen(QColor(255, 255, 255, 10), 1, Qt.DashLine))
+        painter.drawLine(
+            int(rect.left()), int(rect.center().y()),
+            int(rect.right()), int(rect.center().y()),
+        )
+        painter.setFont(_font(9))
+        painter.setPen(QColor(157, 179, 170, 140))
+        painter.drawText(QRectF(rect.right() + 4, rect.top() - 4, 26, 14), Qt.AlignRight | Qt.AlignVCenter, "100%")
+        painter.drawText(QRectF(rect.right() + 4, baseline - 10, 26, 14), Qt.AlignRight | Qt.AlignVCenter, "0%")
 
         if not self.values:
-            painter.setPen(QPen(QColor(255, 255, 255, 10), 1, Qt.DashLine))
-            painter.drawLine(
-                int(rect.left()), int(rect.center().y()),
-                int(rect.right()), int(rect.center().y()),
-            )
             return
 
         low = min(0.0, min(self.values))

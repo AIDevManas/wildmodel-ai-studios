@@ -36,7 +36,7 @@ from inference import (
 )
 from project import Manifest, Paths
 from ui.controls import DropZone, RoiEditor, SegmentedControl, ToggleSwitch
-from ui.theme import PALETTE
+from ui.theme import PALETTE, svg_icon
 from ui.widgets import Banner, GlassCard, _font
 
 KINDS = ("image", "folder", "video", "watch")
@@ -134,7 +134,7 @@ class ElidedLabel(QLabel):
 
 
 class ConfidenceDelegate(QStyledItemDelegate):
-    """Draws a proportionate confidence bar behind the percentage."""
+    """Draws a crisp mini progress bar alongside the percentage."""
 
     def paint(self, painter: QPainter, option, index) -> None:
         painter.save()
@@ -144,15 +144,15 @@ class ConfidenceDelegate(QStyledItemDelegate):
             painter.fillRect(option.rect, QColor(70, 227, 160, 26))
         value = index.data(Qt.UserRole)
         if isinstance(value, (int, float)):
-            inner = rect.adjusted(9, 0, -9, 0)
-            track = QRectF(inner.left(), rect.center().y() - 3, inner.width(), 6)
+            bar_w = min(42.0, max(20.0, rect.width() - 50.0))
+            track = QRectF(rect.left() + 8, rect.center().y() - 2, bar_w, 4)
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QColor(255, 255, 255, 14))
-            painter.drawRoundedRect(track, 3, 3)
+            painter.setBrush(QColor(255, 255, 255, 22))
+            painter.drawRoundedRect(track, 2, 2)
             fill = QRectF(track)
-            fill.setWidth(max(4.0, track.width() * _clamp(value)))
-            painter.setBrush(QColor(70, 227, 160, 82))
-            painter.drawRoundedRect(fill, 3, 3)
+            fill.setWidth(max(3.0, track.width() * _clamp(value)))
+            painter.setBrush(QColor(PALETTE["accent"]))
+            painter.drawRoundedRect(fill, 2, 2)
         painter.setPen(QColor(255, 255, 255, 13))
         painter.drawLine(
             option.rect.left() + 10,
@@ -161,9 +161,9 @@ class ConfidenceDelegate(QStyledItemDelegate):
             option.rect.bottom(),
         )
         painter.setPen(QColor(PALETTE["text"]))
-        painter.setFont(_font(10, QFont.DemiBold))
+        painter.setFont(_font(11, QFont.DemiBold))
         painter.drawText(
-            option.rect.adjusted(0, 0, -12, 0),
+            option.rect.adjusted(0, 0, -10, 0),
             Qt.AlignRight | Qt.AlignVCenter,
             str(index.data(Qt.DisplayRole) or ""),
         )
@@ -200,8 +200,8 @@ class InferPage(QWidget):
     # ------------------------------------------------------------------ ui
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 14, 24, 16)
-        outer.setSpacing(10)
+        outer.setContentsMargins(24, 16, 24, 20)
+        outer.setSpacing(12)
 
         outer.addWidget(self._model_card())
 
@@ -320,6 +320,7 @@ class InferPage(QWidget):
         run_row.setSpacing(8)
         self.run_button = QPushButton("Run inference")
         self.run_button.setObjectName("primary")
+        self.run_button.setIcon(svg_icon("play", PALETTE["accent_ink"]))
         self.run_button.setMinimumHeight(40)
         self.run_button.clicked.connect(self._run_clicked)
         run_row.addWidget(self.run_button, 1)
@@ -368,13 +369,15 @@ class InferPage(QWidget):
         card.body.addLayout(head)
 
         self.annotated_label = PreviewLabel()
-        card.body.addWidget(self.annotated_label)
+        self.annotated_label.setMinimumHeight(190)
+        card.body.addWidget(self.annotated_label, 3)
 
         self.results_table = QTableWidget(0, 4)
         self.results_table.setHorizontalHeaderLabels(
             ["Source", "Species", "Confidence", "ROI"]
         )
         self.results_table.verticalHeader().setVisible(False)
+        self.results_table.verticalHeader().setDefaultSectionSize(30)
         self.results_table.setShowGrid(False)
         self.results_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.results_table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -383,7 +386,7 @@ class InferPage(QWidget):
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(2, QHeaderView.Fixed)
-        self.results_table.setColumnWidth(2, 76)
+        self.results_table.setColumnWidth(2, 92)
         header.setSectionResizeMode(3, QHeaderView.Fixed)
         self.results_table.setColumnWidth(3, 76)
         header.setHighlightSections(False)
@@ -399,9 +402,9 @@ class InferPage(QWidget):
         self.results_table.setItemDelegateForColumn(
             2, ConfidenceDelegate(self.results_table)
         )
-        self.results_table.setMinimumHeight(104)
+        self.results_table.setMinimumHeight(120)
         self.results_table.itemSelectionChanged.connect(self._on_row_selected)
-        card.body.addWidget(self.results_table, 1)
+        card.body.addWidget(self.results_table, 2)
 
         self.note = QLabel("Pick a row to preview its annotated output.")
         self.note.setObjectName("caption")
@@ -482,34 +485,42 @@ class InferPage(QWidget):
         inference = self.manifest.get("inference") or {}
         if not isinstance(inference, dict):
             inference = {}
-        model = inference.get("model")
-        candidate = None
-        if model:
-            candidate = Path(str(model))
-            if not candidate.is_absolute():
-                candidate = self.paths.root / candidate
-        if (candidate is None or not candidate.exists()) and not self.model_edit.text().strip():
-            candidate = self._latest_checkpoint()
-        if candidate is not None and candidate.exists():
-            self.model_edit.setText(str(candidate))
+        if not self._model_ok():
+            model = inference.get("model")
+            candidate = None
+            if model:
+                candidate = Path(str(model))
+                if not candidate.is_absolute():
+                    candidate = self.paths.root / candidate
+            if (candidate is None or not candidate.exists()) and not self.model_edit.text().strip():
+                candidate = self._latest_checkpoint()
+            if candidate is not None and candidate.exists():
+                self.model_edit.setText(str(candidate))
 
-        roi = inference.get("roi") or []
-        points: list[tuple[float, float]] = []
-        for point in roi:
-            try:
-                if isinstance(point, dict):
-                    points.append((_clamp(point.get("x", 0)), _clamp(point.get("y", 0))))
-                else:
-                    points.append((_clamp(point[0]), _clamp(point[1])))
-            except (TypeError, ValueError, IndexError):
-                continue
-        if points:
-            self._roi = points
-            self.roi_editor.blockSignals(True)
-            self.roi_editor.set_roi(points)
-            self.roi_editor.blockSignals(False)
-            self.roi_note.setText(f"{len(points)}-point ROI")
+        if not self._roi and not self.roi_editor.roi():
+            roi = inference.get("roi") or []
+            points: list[tuple[float, float]] = []
+            for point in roi:
+                try:
+                    if isinstance(point, dict):
+                        points.append((_clamp(point.get("x", 0)), _clamp(point.get("y", 0))))
+                    else:
+                        points.append((_clamp(point[0]), _clamp(point[1])))
+                except (TypeError, ValueError, IndexError):
+                    continue
+            if points:
+                self._roi = points
+                self.roi_editor.blockSignals(True)
+                self.roi_editor.set_roi(points)
+                self.roi_editor.blockSignals(False)
+                self.roi_note.setText(f"{len(points)}-point ROI")
         self._update_actions()
+
+    def stop_watch(self) -> None:
+        if self._watching:
+            self._set_watching(False)
+        else:
+            self._watch_timer.stop()
 
     def _latest_checkpoint(self) -> Path | None:
         training = self.manifest.get("training") or {}
@@ -890,9 +901,10 @@ class InferPage(QWidget):
         self.results_table.setItem(row, 0, source_item)
 
         top = detection.predictions[0] if detection is not None and detection.predictions else None
+        is_species = False
         if top is not None:
-            species = top.label
-            tooltip = self._common_name(top.label)
+            species, tooltip = self._species_display(top.label)
+            is_species = True
         elif detection is None:
             species = media.message or ("No detections" if media.status == "ok" else media.status)
             tooltip = ""
@@ -900,6 +912,10 @@ class InferPage(QWidget):
             species = "—"
             tooltip = "No classification inside the ROI"
         species_item = QTableWidgetItem(species)
+        if is_species:
+            font = species_item.font()
+            font.setItalic(True)
+            species_item.setFont(font)
         if tooltip:
             species_item.setToolTip(tooltip)
         self.results_table.setItem(row, 1, species_item)
@@ -921,13 +937,15 @@ class InferPage(QWidget):
         self.results_table.setItem(row, 3, roi_item)
         self.results_table.setRowHeight(row, 30)
 
-    def _common_name(self, label: str) -> str:
+    def _species_display(self, label: str) -> tuple[str, str]:
         records = self.manifest.get("species") or {}
         if isinstance(records, dict):
             for record in records.values():
                 if isinstance(record, dict) and record.get("folder") == label:
-                    return str(record.get("common_name") or "")
-        return ""
+                    scientific = str(record.get("scientific_name") or label)
+                    common = str(record.get("common_name") or "")
+                    return scientific, common
+        return label, ""
 
     def _on_row_selected(self) -> None:
         row = self.results_table.currentRow()

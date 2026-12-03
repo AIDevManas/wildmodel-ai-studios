@@ -1,17 +1,25 @@
-"""MANASAIDEV Wildlife Studio — application entry point."""
+"""MANAS AUTOMATIONS WildModel AI Studios — application entry point."""
 
 from __future__ import annotations
 
+import os
 import sys
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, QSettings, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
-from project import WORKSPACE_DIR, Manifest, Paths
+from bootstrap import ai_pack_installed, attach_ml_site_packages
+from pipeline import INatClient
+from project import WORKSPACE_DIR, Manifest, Paths, reset_workspace
 from ui.main_window import MainWindow
+from ui.pages.crop import CropPage
+from ui.pages.fetch import FetchPage
+from ui.pages.infer import InferPage
+from ui.pages.train import TrainPage
+from ui.setup_dialog import FirstRunDialog
 from ui.theme import PALETTE, apply_theme
-from ui.widgets import GlassCard, PawMark, StatusPill, _font
+from ui.widgets import PawMark
 from ui.workers import TaskManager
 
 STEPS = [
@@ -21,83 +29,14 @@ STEPS = [
     ("Infer", "Run the model"),
 ]
 
-PAGES = [
-    (
-        1,
-        "Fetch a regional record",
-        "Search an iNaturalist place, preview the species that live there, and "
-        "download one licensed photo per observation.",
-        "Region, species list and photo credits will appear here.",
-    ),
-    (
-        2,
-        "Crop the animal out",
-        "Run the best available detector over every photo, keep the strongest "
-        "subject, and label whole-frame fallbacks honestly.",
-        "Detector choice, crop summary and the contact sheet will appear here.",
-    ),
-    (
-        3,
-        "Fit the classifier",
-        "Balance the crops into a deterministic train/validation split, then "
-        "fine-tune YOLO11-cls without overwriting an earlier run.",
-        "Training controls, epoch loss and accuracy curves will appear here.",
-    ),
-    (
-        4,
-        "Score new footage",
-        "Classify an image, a folder or a video — optionally inside a drawn "
-        "region of interest — and export annotated frames with a CSV.",
-        "Preview, ROI editor and results table will appear here.",
-    ),
-]
 
-
-class PlaceholderPage(QWidget):
-    """Temporary station body until the real page lands."""
-
-    def __init__(self, number: int, title: str, body: str, detail: str, parent=None):
-        super().__init__(parent)
-        self.setObjectName("page")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 24)
-        layout.setSpacing(14)
-
-        card = GlassCard(padding=28)
-        layout.addWidget(card, 1)
-
-        eyebrow = QLabel(f"STATION {number:02d}")
-        eyebrow.setFont(_font(9, QFont.DemiBold, 1.4))
-        eyebrow.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(eyebrow)
-
-        heading = QLabel(title)
-        heading.setFont(_font(24, QFont.DemiBold))
-        heading.setStyleSheet(f"color: {PALETTE['text']};")
-        heading.setWordWrap(True)
-        card.body.addWidget(heading)
-
-        copy = QLabel(body)
-        copy.setWordWrap(True)
-        copy.setMaximumWidth(620)
-        copy.setFont(_font(13))
-        copy.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(copy)
-
-        card.body.addSpacing(6)
-        soon = StatusPill("Wiring next", "busy")
-        card.body.addWidget(soon, 0, Qt.AlignLeft)
-
-        card.body.addStretch(1)
-        note = QLabel(detail)
-        note.setWordWrap(True)
-        note.setFont(_font(12))
-        note.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(note)
-
-
-def build_pages() -> list[QWidget]:
-    return [PlaceholderPage(*spec) for spec in PAGES]
+def build_pages(paths: Paths, manifest: Manifest, client, runner) -> list[QWidget]:
+    return [
+        FetchPage(paths, manifest, client, runner),
+        CropPage(paths, manifest, runner),
+        TrainPage(paths, manifest, runner),
+        InferPage(paths, manifest, runner),
+    ]
 
 
 def window_icon() -> QIcon:
@@ -109,26 +48,112 @@ def window_icon() -> QIcon:
     painter.setPen(Qt.NoPen)
     painter.drawRoundedRect(0, 0, 128, 128, 30, 30)
     mark = PawMark(96)
-    mark.render(painter, QPixmap(96, 96).rect().topLeft())
+    mark.render(painter, QPoint(16, 16))
     painter.end()
     return QIcon(pixmap)
 
 
+def _reset_workspace(window, paths, client, runner, connect_pages) -> None:
+    if runner.busy:
+        QMessageBox.warning(
+            window,
+            "A task is running",
+            "Wait for the current task to finish, or cancel it, before resetting "
+            "the workspace.",
+        )
+        return
+    answer = QMessageBox.question(
+        window,
+        "Reset this workspace?",
+        "This deletes downloaded photos, crops, the dataset, trained runs and "
+        "exports. It cannot be undone. Continue?",
+        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.No,
+    )
+    if answer != QMessageBox.Yes:
+        return
+    for page in window.pages:
+        if hasattr(page, "stop_watch"):
+            page.stop_watch()
+    reset_workspace(paths)
+    manifest = window.manifest
+    manifest.data.clear()
+    manifest.data["version"] = 1
+    manifest.save()
+    pages = build_pages(paths, manifest, client, runner)
+    window.replace_pages(pages)
+    connect_pages(pages)
+    window.refresh_stats()
+    window.set_status("Ready", "idle")
+    window.append_log("INFO", "Workspace reset. Choose a new region to begin.")
+
+
+def open_ai_setup_dialog(window: MainWindow, runner: TaskManager) -> None:
+    dialog = FirstRunDialog(runner=runner, parent=window)
+    dialog.aiPackInstalled.connect(
+        lambda: (
+            hasattr(window.stack.currentWidget(), "refresh")
+            and window.stack.currentWidget().refresh()
+        )
+    )
+    dialog.exec()
+
+
+def create_window() -> MainWindow:
+    attach_ml_site_packages()
+    paths = Paths(WORKSPACE_DIR).ensure()
+    manifest = Manifest.load(paths.manifest_path)
+    client = INatClient()
+    runner = TaskManager()
+    pages = build_pages(paths, manifest, client, runner)
+    window = MainWindow(pages, STEPS, paths, manifest, runner)
+    runner.log.connect(window.append_log)
+    window.installAiRequested.connect(lambda: open_ai_setup_dialog(window, runner))
+
+    def connect_pages(active_pages) -> None:
+        fetch, crop, train, infer = active_pages
+        fetch.resetRequested.connect(
+            lambda: _reset_workspace(window, paths, client, runner, connect_pages)
+        )
+        crop.installAiRequested.connect(lambda: open_ai_setup_dialog(window, runner))
+        train.installAiRequested.connect(lambda: open_ai_setup_dialog(window, runner))
+        train.modelReady.connect(infer.set_model)
+        train.modelReady.connect(lambda _path: window.show_page(3))
+
+    connect_pages(pages)
+    return window
+
+
+def _maybe_run_first_setup(app: QApplication, window: MainWindow, runner: TaskManager, skip: bool) -> None:
+    if skip or os.environ.get("QT_QPA_PLATFORM") == "offscreen":
+        return
+    settings = QSettings("MANAS AUTOMATIONS", "WildModelAIStudios")
+    if settings.value("setup/completed", False, bool):
+        return
+    if ai_pack_installed():
+        settings.setValue("setup/completed", True)
+        return
+    open_ai_setup_dialog(window, runner)
+    settings.setValue("setup/completed", True)
+
+
 def main(argv: list[str] | None = None) -> int:
     arguments = list(sys.argv if argv is None else argv)
-    app = QApplication.instance() or QApplication(arguments)
-    app.setApplicationName("MANASAIDEV Wildlife Studio")
-    app.setApplicationDisplayName("MANASAIDEV — Wildlife Studio")
-    app.setOrganizationName("MANASAIDEV")
+    skip_setup = "--skip-setup" in arguments
+    qt_args = [arg for arg in arguments if arg != "--skip-setup"]
+
+    attach_ml_site_packages()
+    app = QApplication.instance() or QApplication(qt_args)
+    app.setApplicationName("MANAS AUTOMATIONS WildModel AI Studios")
+    app.setApplicationDisplayName("MANAS AUTOMATIONS — WildModel AI Studios")
+    app.setOrganizationName("MANAS AUTOMATIONS")
     app.setWindowIcon(window_icon())
     apply_theme(app)
 
-    paths = Paths(WORKSPACE_DIR).ensure()
-    manifest = Manifest.load(paths.manifest_path)
-    runner = TaskManager()
-    window = MainWindow(build_pages(), STEPS, paths, manifest, runner)
+    window = create_window()
     window.restore_settings()
     window.show()
+    _maybe_run_first_setup(app, window, window.runner, skip=skip_setup)
     return app.exec()
 
 

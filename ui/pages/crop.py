@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QImageReader, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -18,15 +19,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from detector import create_detector, detector_status
+from detector import YOLO_DETECTOR_MODELS, create_detector, detector_status
 from pipeline import CropSummary, IMAGE_SUFFIXES, crop_raw
 from project import Manifest, Paths
 from ui.controls import SegmentedControl, SliderRow, ToggleSwitch
-from ui.theme import PALETTE
+from ui.theme import PALETTE, svg_icon
 from ui.widgets import Banner, EmptyState, GlassCard, StatTile, _font
 
 KINDS = ("auto", "megadetector", "yolo11", "full")
-THUMB = 72
+THUMB = 82
 
 
 def _eyebrow(text: str) -> QLabel:
@@ -49,13 +50,13 @@ def _count(folder: Path, predicate=None) -> int:
 
 
 class CropStrip(QWidget):
-    """The newest 12 crops, drawn as rounded 72 px thumbnails."""
+    """Recent specimen contact sheet, drawn as rounded 82 px thumbnails."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.items: list[tuple] = []
-        self.setMinimumHeight(THUMB + 6)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMinimumHeight(THUMB * 2 + 12)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def load(self, folder: Path) -> None:
         files: list[Path] = []
@@ -67,7 +68,7 @@ class CropStrip(QWidget):
             ]
         files.sort(key=lambda path: path.stat().st_mtime, reverse=True)
         self.items = []
-        for path in files[:12]:
+        for path in files[:18]:
             reader = QImageReader(str(path))
             reader.setAutoTransform(True)
             size = reader.size()
@@ -89,18 +90,20 @@ class CropStrip(QWidget):
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        slots = min(
-            len(self.items),
-            12,
-            max(1, (self.width() + 2) // (THUMB + 2)),
-        )
-        gap = 8.0
-        if slots > 1:
-            gap = max(2.0, min(8.0, (self.width() - slots * THUMB) / (slots - 1)))
-        step = THUMB + gap
-        for index, (image, fallback) in enumerate(self.items[:slots]):
-            left = index * step
-            rect = QRectF(left, 0, THUMB, THUMB)
+        gap = 10.0
+        cols = max(1, int((self.width() + gap) // (THUMB + gap)))
+        rows = max(1, int((self.height() + gap) // (THUMB + gap)))
+        if cols > 1:
+            gap = max(8.0, min(14.0, (self.width() - cols * THUMB) / (cols - 1)))
+        step_x = THUMB + gap
+        step_y = THUMB + 10.0
+        limit = min(len(self.items), cols * rows)
+        for index, (image, fallback) in enumerate(self.items[:limit]):
+            row = index // cols
+            col = index % cols
+            left = col * step_x
+            top = row * step_y
+            rect = QRectF(left, top, THUMB, THUMB)
             path = QPainterPath()
             path.addRoundedRect(rect, 12, 12)
             painter.save()
@@ -119,7 +122,7 @@ class CropStrip(QWidget):
             painter.setPen(QPen(QColor(255, 255, 255, 24), 1))
             painter.drawPath(path)
             if fallback:
-                badge = QRectF(left + 5, THUMB - 19, 31, 14)
+                badge = QRectF(left + 5, top + THUMB - 19, 31, 14)
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(229, 168, 75, 220))
                 painter.drawRoundedRect(badge, 4, 4)
@@ -129,6 +132,8 @@ class CropStrip(QWidget):
 
 
 class CropPage(QWidget):
+    installAiRequested = Signal()
+
     def __init__(self, paths: Paths, manifest: Manifest, runner, detector_factory=create_detector, parent=None):
         super().__init__(parent)
         self.setObjectName("page")
@@ -149,21 +154,8 @@ class CropPage(QWidget):
     # ------------------------------------------------------------------ ui
     def _build(self) -> None:
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(24, 16, 24, 22)
-        outer.setSpacing(12)
-
-        intro = QVBoxLayout()
-        intro.setSpacing(2)
-        title = QLabel("Separate the animal from the scene")
-        title.setFont(_font(18, QFont.DemiBold))
-        title.setStyleSheet(f"color: {PALETTE['text']};")
-        caption = QLabel(
-            "One best crop per photo, with whole-frame fallbacks labelled rather than hidden."
-        )
-        caption.setObjectName("caption")
-        intro.addWidget(title)
-        intro.addWidget(caption)
-        outer.addLayout(intro)
+        outer.setContentsMargins(24, 16, 24, 20)
+        outer.setSpacing(14)
 
         body = QHBoxLayout()
         body.setSpacing(16)
@@ -173,16 +165,31 @@ class CropPage(QWidget):
 
     def _config_card(self) -> GlassCard:
         card = GlassCard(padding=18)
+        card.setFixedWidth(368)
         card.body.setSpacing(12)
         card.body.addWidget(_eyebrow("DETECTOR"))
 
         self.detector_segment = SegmentedControl(
-            ["Auto", "MegaDetector", "YOLO11", "Full frame"]
+            ["Auto", "MegaDetector", "YOLO", "Full frame"]
         )
         self.detector_segment.changed.connect(self._detector_changed)
         card.body.addWidget(self.detector_segment)
 
-        hint = QLabel("Auto prefers MegaDetector, then YOLO11. Nothing imports until you crop.")
+        yolo_row = QHBoxLayout()
+        yolo_row.setSpacing(8)
+        yolo_label = QLabel("YOLO model")
+        yolo_label.setFont(_font(11))
+        yolo_label.setStyleSheet(f"color: {PALETTE['muted']};")
+        self.yolo_combo = QComboBox()
+        self.yolo_combo.addItems(YOLO_DETECTOR_MODELS)
+        self.yolo_combo.setMinimumHeight(34)
+        self.yolo_combo.setAccessibleName("YOLO detector weights")
+        self.yolo_combo.setToolTip("Choose YOLO11 or YOLOv8 weights when using Auto or YOLO detection")
+        yolo_row.addWidget(yolo_label)
+        yolo_row.addWidget(self.yolo_combo, 1)
+        card.body.addLayout(yolo_row)
+
+        hint = QLabel("Auto prefers MegaDetector, then selected YOLO. Nothing imports until you crop.")
         hint.setWordWrap(True)
         hint.setFont(_font(10))
         hint.setStyleSheet(f"color: {PALETTE['muted']};")
@@ -222,7 +229,9 @@ class CropPage(QWidget):
 
         self.run_button = QPushButton("Crop images")
         self.run_button.setObjectName("primary")
+        self.run_button.setIcon(svg_icon("crop", PALETTE["accent_ink"]))
         self.run_button.setMinimumHeight(40)
+        self.run_button.setToolTip("Crop settings apply to every downloaded photo.")
         self.run_button.clicked.connect(self._run)
         card.body.addWidget(self.run_button)
 
@@ -241,11 +250,6 @@ class CropPage(QWidget):
         self.cancel_button.clicked.connect(self._cancel)
         progress_row.addWidget(self.cancel_button)
         card.body.addLayout(progress_row)
-
-        note = QLabel("Crop settings apply to every downloaded photo.")
-        note.setFont(_font(10))
-        note.setStyleSheet(f"color: {PALETTE['muted']};")
-        card.body.addWidget(note)
         return card
 
     def _preview_card(self) -> GlassCard:
@@ -254,6 +258,7 @@ class CropPage(QWidget):
 
         self.banner = Banner("", "warning")
         self.banner.setVisible(False)
+        self.banner.actionClicked.connect(self.installAiRequested.emit)
         card.body.addWidget(self.banner)
 
         tiles = QHBoxLayout()
@@ -293,12 +298,11 @@ class CropPage(QWidget):
         gallery_layout.setContentsMargins(0, 2, 0, 0)
         gallery_layout.setSpacing(6)
         self.strip = CropStrip()
-        gallery_layout.addWidget(self.strip)
+        gallery_layout.addWidget(self.strip, 1)
         note = QLabel("Newest first · full marks a whole-frame fallback")
         note.setFont(_font(10))
         note.setStyleSheet(f"color: {PALETTE['muted']};")
         gallery_layout.addWidget(note)
-        gallery_layout.addStretch(1)
         self.gallery = gallery
         self.crop_stack.addWidget(gallery)
         card.body.addWidget(self.crop_stack, 1)
@@ -317,7 +321,7 @@ class CropPage(QWidget):
         ready, message = detector_status(kind)
         self._effective_kind = kind if ready else "full"
         if not ready:
-            self.banner.set_message(message, "warning")
+            self.banner.set_message(message, "warning", action="Install AI Pack")
             self.banner.show()
         else:
             self.banner.hide()
@@ -327,6 +331,7 @@ class CropPage(QWidget):
             self.run_button.setText("Use full frames")
         else:
             self.run_button.setText("Crop images")
+        self.yolo_combo.setEnabled(kind in {"auto", "yolo11"} and not self._running)
         self.run_button.setEnabled(self._raw_count > 0 and not self._running)
 
     def refresh(self) -> None:
@@ -375,6 +380,7 @@ class CropPage(QWidget):
             return
         kind = self._effective_kind
         chosen = self._kind()
+        yolo_model = self.yolo_combo.currentText() or "yolo11n.pt"
         padding = self.padding_slider.value() / 100.0
         confidence = self.confidence_slider.value() / 100.0
         fallback = self.fallback_toggle.isChecked()
@@ -392,7 +398,12 @@ class CropPage(QWidget):
                     "WARN",
                     f"The {chosen} detector is unavailable; used full frames instead.",
                 )
-            detector = self.detector_factory(kind)
+            if self.detector_factory is create_detector:
+                detector = self.detector_factory(
+                    kind, confidence=confidence, yolo_model=yolo_model
+                )
+            else:
+                detector = self.detector_factory(kind)
             return crop_raw(
                 self.paths,
                 self.manifest,

@@ -54,7 +54,7 @@ from .widgets import (
 )
 
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
-SETTINGS = QSettings("MANASAIDEV", "WildlifeStudio")
+SETTINGS = QSettings("MANAS AUTOMATIONS", "WildModelAIStudios")
 
 
 class _WindowButton(QAbstractButton):
@@ -128,25 +128,18 @@ class _WindowButton(QAbstractButton):
 
 class TitleBar(QWidget):
     reduceMotionChanged = Signal(bool)
+    installAiRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedHeight(44)
         self._drag_offset: QPoint | None = None
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 0, 8, 0)
+        layout.setContentsMargins(18, 0, 8, 0)
         layout.setSpacing(8)
 
-        layout.addWidget(PawMark(20))
-        name = QLabel("MANASAIDEV")
-        name.setFont(_font(10, QFont.Bold, 1.4))
-        name.setStyleSheet(f"color: {PALETTE['text']};")
-        layout.addWidget(name)
-        separator = QLabel("·")
-        separator.setStyleSheet(f"color: {PALETTE['muted']};")
-        layout.addWidget(separator)
-        product = QLabel("Wildlife Studio")
-        product.setFont(_font(11))
+        product = QLabel("WildModel AI Studios")
+        product.setFont(_font(11, QFont.Medium))
         product.setStyleSheet(f"color: {PALETTE['muted']};")
         layout.addWidget(product)
         layout.addStretch(1)
@@ -161,8 +154,10 @@ class TitleBar(QWidget):
             SETTINGS.value("ui/reduce_motion", False, bool)
         )
         self.reduce_action.toggled.connect(self._set_reduce_motion)
+        self.install_ai_action = menu.addAction("Install AI Pack (YOLO11 + PyTorch)…")
+        self.install_ai_action.triggered.connect(self.installAiRequested.emit)
         menu.addSeparator()
-        about = menu.addAction("Wildlife Studio · local only")
+        about = menu.addAction("WildModel AI Studios · local only")
         about.setEnabled(False)
         self.menu = menu
         self.menu_button.clicked.connect(self._open_menu)
@@ -286,20 +281,30 @@ class LogDrawer(QWidget):
         label.setStyleSheet(f"color: {PALETTE['muted']};")
         head.addWidget(label)
         head.addStretch(1)
+        self.copy_button = QPushButton("Copy")
+        self.copy_button.setObjectName("ghost")
+        self.copy_button.setFixedHeight(24)
         self.clear_button = QPushButton("Clear")
         self.clear_button.setObjectName("ghost")
         self.clear_button.setFixedHeight(24)
         self.close_button = QPushButton("Close")
         self.close_button.setObjectName("ghost")
         self.close_button.setFixedHeight(24)
+        head.addWidget(self.copy_button)
         head.addWidget(self.clear_button)
         head.addWidget(self.close_button)
         layout.addLayout(head)
 
         self.console = LogConsole()
         layout.addWidget(self.console, 1)
+        self.copy_button.clicked.connect(self._copy_log)
         self.clear_button.clicked.connect(self.console.clear)
         self.close_button.clicked.connect(lambda: self.set_expanded(False))
+
+    def _copy_log(self) -> None:
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(self.console.toPlainText())
 
     def set_expanded(self, expanded: bool, animate: bool = True) -> None:
         if expanded == self._expanded and not expanded:
@@ -339,6 +344,7 @@ class LogDrawer(QWidget):
 
 class MainWindow(QMainWindow):
     workspaceReset = Signal()
+    installAiRequested = Signal()
 
     def __init__(self, pages, steps, paths, manifest, runner, parent=None):
         super().__init__(parent)
@@ -348,7 +354,7 @@ class MainWindow(QMainWindow):
         self.manifest = manifest
         self.runner = runner
 
-        self.setWindowTitle("MANASAIDEV — Wildlife Studio")
+        self.setWindowTitle("MANAS AUTOMATIONS — WildModel AI Studios")
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
         self.setMinimumSize(1120, 720)
         self.resize(1360, 860)
@@ -393,8 +399,8 @@ class MainWindow(QMainWindow):
 
         self.rail.stepSelected.connect(self.show_page)
         self.header.log_button.clicked.connect(self.toggle_log)
-        self.log_drawer.close_button.clicked.connect(self.toggle_log)
         self.title_bar.reduceMotionChanged.connect(self.set_reduce_motion)
+        self.title_bar.installAiRequested.connect(self.installAiRequested.emit)
         self.runner.busyChanged.connect(self._on_busy_changed)
         self.runner.progress.connect(self._on_progress)
         self.runner.failed.connect(self._on_failed)
@@ -422,8 +428,23 @@ class MainWindow(QMainWindow):
         if index < len(self.steps):
             title, subtitle = self.steps[index][:2]
             self.header.set_step(title, subtitle)
+        current = self.stack.currentWidget()
         if index != previous:
-            self._animate_page(self.stack.currentWidget())
+            if hasattr(current, "refresh"):
+                current.refresh()
+            self.refresh_stats()
+            self._animate_page(current)
+
+    def replace_pages(self, pages) -> None:
+        """Swap every station body, e.g. after a workspace reset."""
+        for page in self.pages:
+            self.stack.removeWidget(page)
+            page.setParent(None)
+            page.deleteLater()
+        self.pages = list(pages)
+        for page in self.pages:
+            self.stack.addWidget(page)
+        self.show_page(0)
 
     @property
     def reduce_motion(self) -> bool:
@@ -521,6 +542,9 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, key: str, message: str, detail: str) -> None:
         self.append_log("ERROR", message)
+        if detail:
+            for line in detail.rstrip().splitlines()[-6:]:
+                self.append_log("DEBUG", line)
         self.set_status("Needs attention", "error")
         if not self.log_drawer.expanded:
             self.log_drawer.set_expanded(True)
@@ -596,6 +620,9 @@ class MainWindow(QMainWindow):
             while self.runner.busy and time.monotonic() < deadline:
                 QApplication.processEvents()
                 time.sleep(0.02)
+        for page in self.pages:
+            if hasattr(page, "stop_watch"):
+                page.stop_watch()
         QApplication.instance().removeEventFilter(self)
         event.accept()
 

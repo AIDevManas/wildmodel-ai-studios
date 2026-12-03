@@ -127,17 +127,38 @@ class WholeImageDetector:
         return [Detection((0, 0, width, height), 1.0, "full frame")]
 
 
+YOLO_DETECTOR_MODELS: tuple[str, ...] = (
+    "yolo11n.pt",
+    "yolo11s.pt",
+    "yolo11m.pt",
+    "yolo11l.pt",
+    "yolo11x.pt",
+    "yolov8n.pt",
+    "yolov8s.pt",
+    "yolov8m.pt",
+    "yolov8l.pt",
+    "yolov8x.pt",
+)
+
+
 class YoloAnimalDetector:
     name = "YOLO11 COCO animals"
 
-    def __init__(self, device: str | int | None = None, confidence: float = 0.25) -> None:
+    def __init__(
+        self,
+        device: str | int | None = None,
+        confidence: float = 0.25,
+        model_name: str = "yolo11n.pt",
+    ) -> None:
         if not _can_import("ultralytics"):
             raise DetectorUnavailable(INSTALL_HINT)
         try:
             from ultralytics import YOLO
         except ImportError as exc:  # pragma: no cover - guarded above
             raise DetectorUnavailable(INSTALL_HINT) from exc
-        self._model = YOLO("yolo11n.pt")
+        chosen = model_name or "yolo11n.pt"
+        self.name = f"{chosen.removesuffix('.pt')} COCO animals"
+        self._model = YOLO(chosen)
         self._device = device
         self._confidence = confidence
 
@@ -174,7 +195,7 @@ class MegaDetectorWrapper:
     name = "MegaDetector"
 
     def __init__(self, device: str | None = None, confidence: float = 0.25) -> None:
-        if not _can_import("pytorchwildlife"):
+        if not _megadetector_available():
             raise DetectorUnavailable(
                 "MegaDetector needs pytorchwildlife. Install it with "
                 "'pip install pytorchwildlife' or choose YOLO11 / Full frame."
@@ -215,7 +236,7 @@ class MegaDetectorWrapper:
 
 
 def _megadetector_available() -> bool:
-    return _can_import("pytorchwildlife")
+    return _can_import("PytorchWildlife") or _can_import("pytorchwildlife")
 
 
 def _yolo_available() -> bool:
@@ -245,24 +266,31 @@ def detector_status(kind: str = "auto") -> tuple[bool, str]:
 
 
 def create_detector(
-    kind: str = "auto", device: str | int | None = None
+    kind: str = "auto",
+    device: str | int | None = None,
+    confidence: float = 0.25,
+    yolo_model: str = "yolo11n.pt",
 ) -> Detector:
     normalized = (kind or "auto").lower()
     if normalized in {"whole", "none", "full", "full frame", "full-frame"}:
         return WholeImageDetector()
     if normalized == "megadetector":
-        return MegaDetectorWrapper(device=device)
+        return MegaDetectorWrapper(device=device, confidence=confidence)
     if normalized in {"yolo", "yolo11"}:
-        return YoloAnimalDetector(device=device)
+        return YoloAnimalDetector(
+            device=device, confidence=confidence, model_name=yolo_model
+        )
     if normalized == "auto":
         if _megadetector_available():
             try:
-                return MegaDetectorWrapper(device=device)
+                return MegaDetectorWrapper(device=device, confidence=confidence)
             except DetectorUnavailable:
                 pass
         if _yolo_available():
             try:
-                return YoloAnimalDetector(device=device)
+                return YoloAnimalDetector(
+                    device=device, confidence=confidence, model_name=yolo_model
+                )
             except DetectorUnavailable:
                 pass
         return WholeImageDetector()
