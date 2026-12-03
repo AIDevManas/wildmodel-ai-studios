@@ -854,6 +854,48 @@
       color: var(--muted);
     }
 
+    .install-toast {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translate(-50%, 16px);
+      z-index: 50;
+      padding: 9px 15px;
+      border-radius: 999px;
+      background: rgba(14, 33, 27, 0.94);
+      border: 1px solid rgba(70, 227, 160, 0.45);
+      color: var(--fg);
+      font-family: var(--mono);
+      font-size: 12px;
+      box-shadow: 0 12px 32px rgba(2, 10, 7, 0.72);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms ease, transform 150ms ease;
+    }
+
+    .install-toast.is-shown {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+
+    .copy-btn {
+      margin-left: auto;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--fg);
+      font-family: var(--mono);
+      font-size: 11px;
+      cursor: pointer;
+      transition: border-color 130ms ease, background 130ms ease;
+    }
+
+    .copy-btn:hover {
+      border-color: rgba(70, 227, 160, 0.45);
+      background: rgba(70, 227, 160, 0.12);
+    }
+
     @media (max-width: 960px) {
       .nav-links {
         display: none;
@@ -940,19 +982,20 @@
         <span>WildModel</span>
       </a>
       <div class="nav-links">
-        <a href="#pipeline">Product</a>
+        <a href="#install">Install</a>
         <a href="#walkthrough">Walkthrough</a>
-        <a href="#install">Docs</a>
-        <a href="#install">Releases</a>
+        <a href="#pipeline">Stations</a>
+        <a href="https://github.com/AIDevManas/wildmodel-ai-studios#readme" target="_blank" rel="noopener">Docs</a>
         <a href="https://github.com/AIDevManas/wildmodel-ai-studios" target="_blank" rel="noopener">Source</a>
       </div>
       <div class="nav-actions">
         <a class="nav-secondary" href="https://github.com/AIDevManas/wildmodel-ai-studios" target="_blank" rel="noopener">GitHub</a>
         <a class="nav-cta" href="#install">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="4 17 10 11 4 5"/>
+            <line x1="12" y1="19" x2="20" y2="19"/>
           </svg>
-          <span>Download</span>
+          <span>Install</span>
         </a>
       </div>
     </nav>
@@ -964,7 +1007,7 @@
       <div class="hero-top">
         <div class="eyebrow-chip">
           <span class="eyebrow-dot" aria-hidden="true"></span>
-          <span>v1.0 — now with live iNaturalist map &amp; YOLO11</span>
+          <span>v1.0 — Linux, macOS &amp; Windows command install</span>
         </div>
 
         <h1 class="hero-title">
@@ -977,96 +1020,101 @@
         </p>
 
         <div class="cta-row">
-          <a class="keycap-btn" href="https://github.com/AIDevManas/wildmodel-ai-studios/actions/workflows/release.yml" target="_blank" rel="noopener">
+          <a class="keycap-btn" href="#install-linux" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.sh">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="4 17 10 11 4 5"/>
+              <line x1="12" y1="19" x2="20" y2="19"/>
+            </svg>
+            <span>Install for Linux</span>
+          </a>
+          <a class="keycap-btn" href="#install-mac" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.command">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
             </svg>
-            <span>Download for Mac</span>
+            <span>Install for Mac</span>
           </a>
-          <a class="keycap-btn" href="https://github.com/AIDevManas/wildmodel-ai-studios/actions/workflows/release.yml" target="_blank" rel="noopener">
+          <a class="keycap-btn" href="#install-windows" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && run.bat">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M2 3.6L11 2.3V11.3H2V3.6ZM12.2 2.1L22 0.7V11.3H12.2V2.1ZM2 12.5H11V21.5L2 20.2V12.5ZM12.2 12.5H22V23.1L12.2 21.7V12.5Z"/>
             </svg>
-            <span>Download for Windows</span>
+            <span>Install for Windows</span>
           </a>
         </div>
 
-        <p class="install-caption">./run.sh &mdash; AppImage, .exe &amp; .dmg via GitHub Releases</p>
+        <p class="install-caption">Command install &mdash; clone and run ./run.sh, ./run.command, or run.bat</p>
       </div>
 
-      <!-- DARK-GLASS COMMAND-BAR / LAUNCHER MOCKUP -->
-      <div class="command-shell" role="region" aria-label="WildModel Studio Launcher Preview">
+      <!-- DARK-GLASS COMMAND-BAR / INSTALL LAUNCHER -->
+      <div class="command-shell" role="region" aria-label="WildModel Install Commands">
         <div class="cmd-input-row">
           <div class="cmd-left">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgba(157,179,170,0.85)" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7"/>
-              <path d="M20 20L16.2 16.2"/>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="rgba(157,179,170,0.85)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="4 17 10 11 4 5"/>
+              <line x1="12" y1="19" x2="20" y2="19"/>
             </svg>
-            <div class="cmd-query" id="cmdQueryText">serengeti &middot; panthera_leo<span class="accent-caret" aria-hidden="true"></span></div>
+            <div class="cmd-query" id="cmdQueryText">git clone https://github.com/AIDevManas/wildmodel-ai-studios.git<span class="accent-caret" aria-hidden="true"></span></div>
           </div>
-          <span class="cmd-mode-pill">Command</span>
+          <span class="cmd-mode-pill">Install</span>
         </div>
 
         <div class="cmd-rows" id="cmdRows">
-          <a class="cmd-row is-active" href="#station-fetch" data-query="serengeti &middot; panthera_leo">
+          <a class="cmd-row is-active" href="#install-linux" data-query="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git &amp;&amp; cd wildmodel-ai-studios &amp;&amp; ./run.sh" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.sh">
             <div class="cmd-row-main">
               <span class="cmd-icon" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6z"/>
-                  <path d="M9 3v15M15 6v15"/>
+                  <polyline points="4 17 10 11 4 5"/>
+                  <line x1="12" y1="19" x2="20" y2="19"/>
                 </svg>
               </span>
-              <span class="cmd-label">Fetch iNaturalist region</span>
-              <span class="cmd-arg">OSM &middot; Topo &middot; Satellite</span>
+              <span class="cmd-label">Install &amp; launch on Linux</span>
+              <span class="cmd-arg">./run.sh &middot; auto venv</span>
             </div>
-            <span class="kbd-chip">Ctrl+1</span>
+            <span class="kbd-chip">Linux</span>
           </a>
 
-          <a class="cmd-row" href="#station-crop" data-query="yolo11m.pt &middot; conf 0.25">
+          <a class="cmd-row" href="#install-mac" data-query="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git &amp;&amp; cd wildmodel-ai-studios &amp;&amp; ./run.command" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.command">
             <div class="cmd-row-main">
               <span class="cmd-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6 2v14a2 2 0 0 0 2 2h14"/>
-                  <path d="M18 22V8a2 2 0 0 0-2-2H2"/>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M13 3.5c.73-.83 1.94-1.46 2.94-1.5.13 1.17-.34 2.35-1.04 3.19-.69.85-1.83 1.51-2.95 1.42-.15-1.15.41-2.35 1.05-3.11z"/>
                 </svg>
               </span>
-              <span class="cmd-label">Crop primary animals</span>
-              <span class="cmd-arg">MegaDetector &middot; 10 YOLO weights</span>
+              <span class="cmd-label">Install &amp; launch on macOS</span>
+              <span class="cmd-arg">./run.command &middot; Finder or Terminal</span>
             </div>
-            <span class="kbd-chip">Ctrl+2</span>
+            <span class="kbd-chip">macOS</span>
           </a>
 
-          <a class="cmd-row" href="#station-train" data-query="yolo11s-cls.pt &middot; epochs 12">
+          <a class="cmd-row" href="#install-windows" data-query="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git &amp;&amp; cd wildmodel-ai-studios &amp;&amp; run.bat" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && run.bat">
             <div class="cmd-row-main">
               <span class="cmd-icon" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M3 3v18h18"/>
-                  <path d="M7 15l4-4 4 2 5-6"/>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M2 3.6L11 2.3V11.3H2V3.6ZM12.2 2.1L22 0.7V11.3H12.2V2.1ZM2 12.5H11V21.5L2 20.2V12.5ZM12.2 12.5H22V23.1L12.2 21.7V12.5Z"/>
                 </svg>
               </span>
-              <span class="cmd-label">Build split &amp; train YOLO-cls</span>
-              <span class="cmd-arg">seed=42 &middot; 80/20 &middot; Top-1 88%</span>
+              <span class="cmd-label">Install &amp; launch on Windows</span>
+              <span class="cmd-arg">run.bat &middot; PowerShell / CMD</span>
             </div>
-            <span class="kbd-chip">Ctrl+3</span>
+            <span class="kbd-chip">Windows</span>
           </a>
 
-          <a class="cmd-row" href="#station-infer" data-query="~/camera_traps/ &middot; results.csv">
+          <a class="cmd-row" href="#install-ml" data-query=".venv/bin/pip install -r requirements-train.txt pytorchwildlife" data-copy=".venv/bin/pip install -r requirements-train.txt pytorchwildlife">
             <div class="cmd-row-main">
               <span class="cmd-icon" aria-hidden="true">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="12 2 22 8.5 19 20 5 20 2 8.5 12 2"/>
+                  <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
                 </svg>
               </span>
-              <span class="cmd-label">Run ROI inference &amp; watch folder</span>
-              <span class="cmd-arg">photo &middot; folder &middot; video</span>
+              <span class="cmd-label">Optional YOLO11 + MegaDetector pack</span>
+              <span class="cmd-arg">requirements-train.txt &middot; pytorchwildlife</span>
             </div>
-            <span class="kbd-chip">Ctrl+4</span>
+            <span class="kbd-chip">AI Pack</span>
           </a>
         </div>
 
         <div class="cmd-footer">
-          <span>&uarr;/&darr; navigate &middot; &crarr; jump to station &middot; esc reset</span>
-          <span>WildModel Studio</span>
+          <span>&uarr;/&darr; select OS &middot; click or &crarr; to copy command &middot; esc reset</span>
+          <span>Source Install</span>
         </div>
       </div>
 
@@ -1163,45 +1211,66 @@
       </div>
     </section>
 
-    <!-- INSTALL & PACKAGING SECTION -->
+    <!-- INSTALL SECTION (COMMAND INSTALL ONLY FOR NOW) -->
     <section class="section" id="install">
       <div class="section-head">
-        <div class="section-kicker">Install &amp; Build</div>
-        <h2 class="section-title">Zero-hassle local bootstrap or native installers.</h2>
+        <div class="section-kicker">Command Install</div>
+        <h2 class="section-title">Run locally on Linux, macOS, or Windows.</h2>
         <p class="section-sub">
-          Launch immediately in Light Mode (~400 MB) and install the optional PyTorch + YOLO AI Pack cleanly from inside the studio.
+          On first launch, <code>bootstrap.py</code> creates <code>.venv</code> and installs Light Mode (~400 MB) automatically; install the optional PyTorch + YOLO AI Pack cleanly from inside the studio or via pip.
         </p>
       </div>
 
       <div class="install-grid">
-        <div class="glass-card">
+        <div class="glass-card" id="install-linux">
           <div class="card-body">
-            <h3 class="card-title">Run from Source</h3>
-            <p class="card-desc">Clones and auto-creates <code>.venv</code> on first launch.</p>
+            <div class="card-top">
+              <h3 class="card-title">Linux</h3>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.sh">Copy</button>
+            </div>
+            <p class="card-desc">Clones repo, creates <code>.venv</code>, and launches with Qt libs.</p>
             <pre class="code-box">git clone https://github.com/AIDevManas/wildmodel-ai-studios.git
 cd wildmodel-ai-studios
 ./run.sh</pre>
           </div>
         </div>
 
-        <div class="glass-card">
+        <div class="glass-card" id="install-mac">
           <div class="card-body">
-            <h3 class="card-title">Install Full ML Stack</h3>
-            <p class="card-desc">Adds YOLO11, PyTorch, and optional MegaDetector.</p>
-            <pre class="code-box">.venv/bin/pip install -r requirements.txt
-.venv/bin/pip install -r requirements-train.txt
-.venv/bin/pip install pytorchwildlife</pre>
+            <div class="card-top">
+              <h3 class="card-title">macOS</h3>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && ./run.command">Copy</button>
+            </div>
+            <p class="card-desc">Bootstraps <code>.venv</code> and opens desktop studio.</p>
+            <pre class="code-box">git clone https://github.com/AIDevManas/wildmodel-ai-studios.git
+cd wildmodel-ai-studios
+./run.command</pre>
           </div>
         </div>
 
-        <div class="glass-card">
+        <div class="glass-card" id="install-windows">
           <div class="card-body">
-            <h3 class="card-title">Build Native Bundles</h3>
-            <p class="card-desc">Automated in CI or built locally per target OS.</p>
-            <pre class="code-box">bash packaging/build_linux_appimage.sh
-pwsh packaging/build_windows.ps1
-bash packaging/build_macos.sh</pre>
+            <div class="card-top">
+              <h3 class="card-title">Windows</h3>
+              <button class="copy-btn" type="button" data-copy="git clone https://github.com/AIDevManas/wildmodel-ai-studios.git && cd wildmodel-ai-studios && run.bat">Copy</button>
+            </div>
+            <p class="card-desc">Creates <code>.venv</code> and starts WildModel AI Studios.</p>
+            <pre class="code-box">git clone https://github.com/AIDevManas/wildmodel-ai-studios.git
+cd wildmodel-ai-studios
+run.bat</pre>
           </div>
+        </div>
+      </div>
+
+      <div class="glass-card" id="install-ml" style="margin-top: 16px;">
+        <div class="card-body">
+          <div class="card-top">
+            <h3 class="card-title">Optional AI Pack (YOLO11 / YOLOv8 Detection, Training &amp; MegaDetector)</h3>
+            <button class="copy-btn" type="button" data-copy=".venv/bin/pip install -r requirements-train.txt pytorchwildlife">Copy</button>
+          </div>
+          <p class="card-desc">Or click <strong>Install AI Pack</strong> inside the First-Run Setup dialog (<code>⋯ → Install AI Pack</code>).</p>
+          <pre class="code-box">.venv/bin/pip install -r requirements-train.txt
+.venv/bin/pip install pytorchwildlife</pre>
         </div>
       </div>
     </section>
@@ -1212,21 +1281,48 @@ bash packaging/build_macos.sh</pre>
     <span><a href="https://github.com/AIDevManas/wildmodel-ai-studios">github.com/AIDevManas/wildmodel-ai-studios</a></span>
   </footer>
 
+  <div class="install-toast" id="installToast" role="status" aria-live="polite">Command copied to clipboard</div>
+
   <script>
     (function () {
       const rows = Array.from(document.querySelectorAll("#cmdRows .cmd-row"));
       const queryEl = document.getElementById("cmdQueryText");
+      const toastEl = document.getElementById("installToast");
       let activeIndex = 0;
+      let toastTimer = null;
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("is-shown");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("is-shown"), 2000);
+      }
+
+      function copyText(txt) {
+        if (!txt) return;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => showToast("Copied: " + txt)).catch(() => {});
+        }
+      }
 
       function setActive(index) {
         activeIndex = (index + rows.length) % rows.length;
         rows.forEach((row, i) => row.classList.toggle("is-active", i === activeIndex));
-        const q = rows[activeIndex].getAttribute("data-query") || "serengeti";
+        const q = rows[activeIndex].getAttribute("data-query") || "git clone https://github.com/AIDevManas/wildmodel-ai-studios.git";
         queryEl.innerHTML = q + '<span class="accent-caret" aria-hidden="true"></span>';
       }
 
       rows.forEach((row, i) => {
         row.addEventListener("mouseenter", () => setActive(i));
+        row.addEventListener("click", () => {
+          setActive(i);
+          copyText(row.getAttribute("data-copy"));
+        });
+      });
+
+      document.querySelectorAll("[data-copy]").forEach((el) => {
+        if (el.classList.contains("cmd-row")) return;
+        el.addEventListener("click", () => copyText(el.getAttribute("data-copy")));
       });
 
       document.addEventListener("keydown", (e) => {
@@ -1240,7 +1336,7 @@ bash packaging/build_macos.sh</pre>
         } else if (e.key === "Escape") {
           setActive(0);
         } else if (e.key === "Enter" && document.activeElement === document.body) {
-          rows[activeIndex].click();
+          copyText(rows[activeIndex].getAttribute("data-copy"));
         }
       });
     })();
